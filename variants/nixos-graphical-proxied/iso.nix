@@ -100,7 +100,7 @@ let
         awk 'FNR==NR { block = block $0 ORS; next }
         		 /^[[:space:]]*cfg \+= cfgtail[[:space:]]*$/ && !done { printf "%s", block; done = 1 }
         		 { print }' \
-        	${../../calamares/inject/proxy-persist.py} "$main" > "$main.new"
+        	${../../calamares/inject/proxy-persist.py.in} "$main" > "$main.new"
         grep -q "proxied-iso: persist the Cache URL" "$main.new" \
         	|| { echo "ERROR: proxy-persist anchor (cfg += cfgtail) missing in main.py"; exit 1; }
         mv "$main.new" "$main"

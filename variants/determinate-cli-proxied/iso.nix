@@ -131,34 +131,34 @@ let
 
       # Shown at the console login of the live installer.
       users.motd = lib.mkForce ''
-	NixOS proxied installer (Determinate Nix)
+        	NixOS proxied installer (Determinate Nix)
 
-	Keyboard not US-QWERTY? Change the console layout, e.g. loadkeys dvorak
-	(back to QWERTY: loadkeys us  |  list layouts: localectl list-keymaps)
+        	Keyboard not US-QWERTY? Change the console layout, e.g. loadkeys dvorak
+        	(back to QWERTY: loadkeys us  |  list layouts: localectl list-keymaps)
 
-	1. Partition, format and mount your target at /mnt
-		- For help with manual partitioning commands run: partition-help
-		- Or skip this step: --disk auto-partitions a basic Linux layout
-		 (EFI, swap, root), and a disko config partitions itself at install
+        	1. Partition, format and mount your target at /mnt
+        		- For help with manual partitioning commands run: partition-help
+        		- Or skip this step: --disk auto-partitions a basic Linux layout
+        		 (EFI, swap, root), and a disko config partitions itself at install
 
-	2. Clone your configuration:  git clone <your-repo-url> /tmp/nix-cfg
+        	2. Clone your configuration:  git clone <your-repo-url> /tmp/nix-cfg
 
-	3. Edit /tmp/nix-cfg if needed (hardware, hostname, LUKS device)
+        	3. Edit /tmp/nix-cfg if needed (hardware, hostname, LUKS device)
 
-	4. Point Nix at the Cache proxy:  sudo proxy-setup
+        	4. Point Nix at the Cache proxy:  sudo proxy-setup
 
-	5. Install:  sudo proxied-install
-		- auto-partition + install:  sudo proxied-install --disk /dev/sdX
-		- pick a config by name:  sudo proxied-install --host <name>
-		- Flake-ref install (skips steps 2-3; installs a committed rev,
-		 hardware config or disko layout must be committed for this host):
-		 sudo proxied-install --flake 'git+ssh://<host>/<repo>.git'
-		 For SSH refs put the key in root's ~/.ssh/config (a Host entry
-		 with IdentityFile); nix ignores GIT_SSH_COMMAND.
+        	5. Install:  sudo proxied-install
+        		- auto-partition + install:  sudo proxied-install --disk /dev/sdX
+        		- pick a config by name:  sudo proxied-install --host <name>
+        		- Flake-ref install (skips steps 2-3; installs a committed rev,
+        		 hardware config or disko layout must be committed for this host):
+        		 sudo proxied-install --flake 'git+ssh://<host>/<repo>.git'
+        		 For SSH refs put the key in root's ~/.ssh/config (a Host entry
+        		 with IdentityFile); nix ignores GIT_SSH_COMMAND.
 
-	This ISO's Determinate pin is at /etc/determinate-pin — your config's
-	flake.lock should pin the same narHash, or the install compiles Nix
-	from source through the proxy.
+        	This ISO's Determinate pin is at /etc/determinate-pin — your config's
+        	flake.lock should pin the same narHash, or the install compiles Nix
+        	from source through the proxy.
       '';
 
       # The ISO's determinate pin, readable at the prompt and parseable by

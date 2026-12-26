@@ -43,7 +43,7 @@ let
         # Bake the path-pinned copy (not the raw target) so the installed
         # flake resolves its inputs from the store offline.
         cfgDir = bake.flakeCfgDir;
-        extraStoreContents = bake.extraStoreContents;
+        inherit (bake) extraStoreContents;
       })
     ];
   };

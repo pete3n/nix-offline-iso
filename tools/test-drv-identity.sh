@@ -31,27 +31,27 @@ dry_log=$(mktemp "${TMPDIR:-/tmp}/drv-identity.XXXXXX.log")
 trap 'rm -f "$dry_log"' EXIT
 
 tools/build-iso.sh determinate-cli-offline \
-  --option flake-registry '' --option http-connections 5 \
-  --dry-run "$@" > "$dry_log" 2>&1 || {
-  echo "FAIL: dry-run itself errored; tail of output:" >&2
-  tail -20 "$dry_log" >&2
-  exit 1
+	--option flake-registry '' --option http-connections 5 \
+	--dry-run "$@" >"$dry_log" 2>&1 || {
+	echo "FAIL: dry-run itself errored; tail of output:" >&2
+	tail -20 "$dry_log" >&2
+	exit 1
 }
 
 # Only the nix-src build family and sentry count: unit/config drvs with
 # "-nix-" in the name (unit-nix-daemon.service, unit-determinate-nixd.socket,
 # etc-nix-registry.json...) are trivial fresh-system builds, not drift.
 offenders=$(awk '/will be built/{flag=1;next} /will be fetched|will be copied/{flag=0} flag' "$dry_log" \
-  | grep -E 'sentry|determinate-nix-|nix-src' || true)
+	| grep -E 'sentry|determinate-nix-|nix-src' || true)
 
 if [ -n "$offenders" ]; then
-  echo "FAIL: the build plan wants to compile Determinate Nix / sentry from source:"
-  echo "$offenders"
-  echo
-  echo "Triage: compare a planned determinate-nix drv against the running nix"
-  echo "  (nix derivation show <drv> — a dirty/pre version = metadata-poor pins"
-  echo "   or a metadata-dropping override; a clean version = an all-outputs"
-  echo "   consumer, check bakeBuildDependencies wiring in nix/lib.nix)."
-  exit 1
+	echo "FAIL: the build plan wants to compile Determinate Nix / sentry from source:"
+	echo "$offenders"
+	echo
+	echo "Triage: compare a planned determinate-nix drv against the running nix"
+	echo "  (nix derivation show <drv> — a dirty/pre version = metadata-poor pins"
+	echo "   or a metadata-dropping override; a clean version = an all-outputs"
+	echo "   consumer, check bakeBuildDependencies wiring in nix/lib.nix)."
+	exit 1
 fi
 echo "PASS: no nix-src / sentry builds in the determinate bake plan"

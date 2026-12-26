@@ -1,0 +1,291 @@
+#!/usr/bin/env bash
+# The one entry point for this repo's checks. CI calls only this script, so
+# the same command reproduces any CI job locally.
+#
+# On GitHub and locally:
+#   checks/run format              format the checkout with nxs-treefmt; exits 1
+#                                  if any file changed, leaving the change to
+#                                  commit
+#   checks/run lint                lint the checkout with nxs-lint
+#   checks/run eval                check that all locks agree, then evaluate
+#                                  every ISO output, building none
+#   checks/run eval <variant>...   the same, for these variants only
+#   checks/run variants            print every variant as a JSON list
+#   checks/run badges              redraw the README's status badges; exits 1 if
+#                                  any changed, leaving the change to commit
+#   checks/run harness             run the logic harnesses in tools/. Run eval
+#                                  first: one harness needs a warm store
+#
+# Locally only (large downloads; install also needs KVM). build and install
+# record their results in checks/status/, which the README's badges show:
+#   checks/run rebuild             probe offline rebuilds of the example targets
+#   checks/run build [variant...]  build ISOs, linked as result-iso-<variant>
+#   checks/run install [variant...]
+#                                  install each built ISO in an isolated VM,
+#                                  boot the installed system, and rebuild it
+#
+# Pins:
+#   checks/run update              move every lock to one nixpkgs commit and one
+#                                  Determinate version
+#   checks/run update-tools        move the style tools' own lock
+#
+# CHECKS_JOBS sets how many evaluations run at once (default: one per
+# CPU, at most 8).
+
+set -euo pipefail
+
+checks_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+root="$(git -C "$checks_dir" rev-parse --show-toplevel)"
+cd "$root"
+
+# select_variants reads this through a name reference.
+# shellcheck disable=SC2034
+all_variants=(
+	nixos-cli-offline nixos-cli-offline-channels
+	determinate-cli-offline determinate-cli-proxied
+	nixos-graphical-offline nixos-graphical-offline-channels
+	nixos-graphical-proxied
+)
+offline_flake_variants=(determinate-cli-offline nixos-cli-offline nixos-graphical-offline)
+# The VM test does not drive the other variants yet.
+# shellcheck disable=SC2034
+installable_variants=(nixos-cli-offline nixos-cli-offline-channels determinate-cli-offline)
+
+scratch="$(mktemp -d)"
+trap 'rm -rf "$scratch"' EXIT
+
+die() {
+	printf '\nchecks: %s\n' "$*" >&2
+	exit 1
+}
+
+nix_() {
+	nix --extra-experimental-features 'nix-command flakes' "$@"
+}
+
+usage() {
+	sed -n '/^# The one entry/,/^$/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+	exit 2
+}
+
+# Runs a style tool through nix shell, because the development jail cannot
+# read the store directly.
+style_tool() {
+	local tool="$1"
+	shift
+	[ -f "$checks_dir/flake.lock" ] \
+		|| die "checks/flake.lock is missing. Run checks/run update-tools and commit it."
+	nix_ shell "path:$checks_dir#$tool" --command "$@"
+}
+
+format() {
+	style_tool treefmt treefmt --ci --tree-root "$root" \
+		|| die "treefmt changed files or failed (above). Commit its changes."
+}
+
+lint() {
+	style_tool lint nxs-lint --tree-root "$root" \
+		|| die "nxs-lint found mistakes (above). Fix each one, or suppress it on its line with a comment saying why."
+}
+
+# GitHub's runners have python3, so only a machine without it needs Nix here.
+status() {
+	if command -v python3 >/dev/null; then
+		python3 "$checks_dir/status.py" "$@"
+	else
+		nix_ shell --inputs-from . nixpkgs#python3 --command python3 "$checks_dir/status.py" "$@"
+	fi
+}
+
+badges() {
+	status badges || die "badges changed (above). Commit them."
+}
+
+# Evaluates one output in its own process, which bounds peak memory.
+evaluate_one() {
+	local label="$1" log="$scratch/${1//\//_}" started=$SECONDS
+	local system="${label%%/*}" output="${label#*/}" status=0
+	nix_ eval --raw --no-write-lock-file ".#packages.$system.$output.drvPath" \
+		>"$log" 2>&1 || status=$?
+
+	# The example targets are x86_64-linux, so an aarch64 offline ISO must
+	# refuse them rather than carry a system its machine cannot boot.
+	if [ "$system" = aarch64-linux ] && [[ $output == *-offline* ]]; then
+		if [ "$status" -ne 0 ] && grep -q 'target architecture mismatch' "$log"; then
+			echo "ok   $label ($((SECONDS - started))s) refuses the x86_64 example target"
+			return 0
+		fi
+		echo "FAIL $label: expected an architecture mismatch error, got exit $status"
+		tail -n 20 "$log" | sed 's/^/       /'
+		return 1
+	fi
+	if [ "$status" -eq 0 ]; then
+		echo "ok   $label ($((SECONDS - started))s)"
+		return 0
+	fi
+	echo "FAIL $label; Nix's error:"
+	tail -n 30 "$log" | sed 's/^/       /'
+	return 1
+}
+
+evaluate() {
+	local selected mismatches labels label outputs expected failed=0 max_jobs="${CHECKS_JOBS:-$(nproc)}"
+	# Each evaluation can use over 1 GB of memory.
+	[ "$max_jobs" -le 8 ] || max_jobs=8
+	selected="$(select_variants all_variants "$@")" || exit 1
+	mismatches="$(nix_ eval --raw --file "$checks_dir/pins.nix")" \
+		|| die "could not compare the locks (above)."
+	if [ -n "$mismatches" ]; then
+		echo "FAIL pins: these target pins differ from flake.lock:"
+		printf '%s\n' "$mismatches" | sed 's/^/       /'
+		failed=1
+	else
+		echo "ok   pins: all locks agree"
+	fi
+
+	# Nix expands this expression, not the shell.
+	# shellcheck disable=SC2016
+	labels="$(nix_ eval --raw --no-write-lock-file .#packages --apply '
+		packages: builtins.concatStringsSep "\n" (builtins.concatMap
+			(system: map (output: "${system}/${output}") (builtins.attrNames packages.${system}))
+			(builtins.attrNames packages))')" || die "flake.nix does not evaluate (above)."
+	# CI evaluates the variants listed here, so a new output must join the list.
+	outputs="$(printf '%s\n' "$labels" | sed 's|.*/installer-iso-||' | sort -u)"
+	expected="$(printf '%s\n' "${all_variants[@]}" | sort -u)"
+	if [ "$outputs" != "$expected" ]; then
+		echo "FAIL variants: all_variants in checks/run does not match flake.nix"
+		failed=1
+	fi
+	while read -r label; do
+		[[ " ${selected//$'\n'/ } " == *" ${label##*/installer-iso-} "* ]] || continue
+		while [ "$(jobs -rp | wc -l)" -ge "$max_jobs" ]; do
+			wait -n || failed=1
+		done
+		evaluate_one "$label" &
+	done <<<"$labels"
+	while [ -n "$(jobs -p)" ]; do
+		wait -n || failed=1
+	done
+	[ "$failed" -eq 0 ] || die "evaluation failed (above)."
+	printf '\nchecks: every selected ISO output evaluates as expected.\n'
+}
+
+harness() {
+	local calamares_src
+	# Nix expands this expression, not the shell.
+	# shellcheck disable=SC2016
+	calamares_src="$(nix_ eval --raw --inputs-from . nixpkgs#calamares-nixos-extensions.src \
+		--apply 'src: "${src}"')" || die "could not find the pinned Calamares sources."
+	nix_ shell --inputs-from . nixpkgs#python3 nixpkgs#curl --command \
+		tools/test-all.sh --no-network --calamares-src "$calamares_src" \
+		|| die "a harness failed (above)."
+}
+
+rebuild() {
+	local variant failed=()
+	for variant in "${offline_flake_variants[@]}"; do
+		tools/test-offline-rebuild.sh "variants/$variant/configs/flake" || failed+=("$variant")
+	done
+	[ "${#failed[@]}" -eq 0 ] || die "offline rebuild probes failed: ${failed[*]}"
+}
+
+# Prints the requested variants, or the defaults, after checking each name.
+select_variants() {
+	local -n allowed="$1"
+	shift
+	local variant
+	[ "$#" -gt 0 ] || set -- "${allowed[@]}"
+	for variant in "$@"; do
+		[[ " ${allowed[*]} " == *" $variant "* ]] \
+			|| die "unsupported variant here: $variant (choose from: ${allowed[*]})"
+		printf '%s\n' "$variant"
+	done
+}
+
+build() {
+	local selected variant failed=()
+	selected="$(select_variants all_variants "$@")" || exit 1
+	for variant in $selected; do
+		echo ">> building $variant"
+		# This gate finds in seconds what would otherwise fail deep into the
+		# build: a plan that compiles Determinate Nix from source.
+		if [ "$variant" = determinate-cli-offline ] && ! tools/test-drv-identity.sh; then
+			status record "$variant" build=fail
+			failed+=("$variant")
+			continue
+		fi
+		# Plain nix build ignores .env, so this always builds the defaults.
+		if nix_ build --no-write-lock-file --print-build-logs \
+			--out-link "result-iso-$variant" ".#installer-iso-$variant"; then
+			status record "$variant" build=pass
+		else
+			status record "$variant" build=fail
+			failed+=("$variant")
+		fi
+	done
+	[ "${#failed[@]}" -eq 0 ] || die "ISO builds failed: ${failed[*]}"
+	printf '\nchecks: built %s\n' "${selected//$'\n'/ }"
+}
+
+install() {
+	local selected variant iso firmware failed=()
+	selected="$(select_variants installable_variants "$@")" || exit 1
+	firmware="$(nix_ build --no-link --print-out-paths --inputs-from . nixpkgs#OVMF.fd)" \
+		|| die "could not fetch the VM firmware."
+	for variant in $selected; do
+		iso="$(find -L "result-iso-$variant" -name '*.iso' 2>/dev/null | head -n 1)"
+		if [ -z "$iso" ]; then
+			echo "FAIL $variant: no ISO. Run checks/run build $variant first."
+			failed+=("$variant")
+			continue
+		fi
+		rm -f "result-vm-$variant/phases.json"
+		nix_ shell --inputs-from . nixpkgs#python3 nixpkgs#qemu_kvm nixpkgs#openssh --command \
+			python3 "$checks_dir/vm_install.py" \
+			--variant "$variant" --iso "$iso" --firmware "$firmware/FV" \
+			--output "result-vm-$variant" \
+			|| failed+=("$variant")
+		# The test writes no phases when it could not start a VM.
+		if [ -f "result-vm-$variant/phases.json" ]; then
+			status record "$variant" --phases "result-vm-$variant/phases.json"
+		fi
+	done
+	[ "${#failed[@]}" -eq 0 ] || die "VM installs failed: ${failed[*]}"
+	printf '\nchecks: every VM install passed.\n'
+}
+
+update() {
+	local revision variant target
+	nix_ flake update nixpkgs determinate --refresh
+	revision="$(nix_ eval --raw --impure --expr "
+		let lock = builtins.fromJSON (builtins.readFile $root/flake.lock);
+		in lock.nodes.\${lock.nodes.\${lock.root}.inputs.nixpkgs}.locked.rev")"
+	for variant in "${offline_flake_variants[@]}"; do
+		target="path:$root/variants/$variant/configs/flake"
+		if [[ $variant == determinate-* ]]; then
+			nix_ flake update determinate --flake "$target"
+		fi
+		# The branch may move between commands. Naming the commit keeps every
+		# lock on the one the root lock just took.
+		nix_ flake lock "$target" --override-input nixpkgs "github:nixos/nixpkgs/$revision"
+	done
+	# The root lock embeds the target locks, so refresh those copies.
+	nix_ flake update "${offline_flake_variants[@]/#/target-}"
+	[ -z "$(nix_ eval --raw --file "$checks_dir/pins.nix")" ] \
+		|| die "the locks still differ. Run checks/run eval for details."
+	printf '\nchecks: every lock now pins nixpkgs %s\n' "$revision"
+}
+
+command_name="${1:-}"
+[ "$#" -eq 0 ] || shift
+case "$command_name" in
+	build | install) "$command_name" "$@" ;;
+	format | lint | harness | rebuild | update | badges)
+		[ "$#" -eq 0 ] || usage
+		"$command_name"
+		;;
+	eval) evaluate "$@" ;;
+	variants) printf '"%s"\n' "${all_variants[@]}" | paste -sd, | sed 's/.*/[&]/' ;;
+	update-tools) nix_ flake update --flake "path:$checks_dir" ;;
+	*) usage ;;
+esac

@@ -48,12 +48,12 @@ def probe(base_url, timeout_seconds=PROBE_TIMEOUT_SECONDS):
         with urllib.request.urlopen(probe_url, timeout=timeout_seconds) as response:
             body = response.read(512)
     except urllib.error.HTTPError as error:
-        return False, "HTTP {} from {}".format(error.code, probe_url)
+        return False, f"HTTP {error.code} from {probe_url}"
     except (urllib.error.URLError, OSError, ValueError) as error:
         reason = getattr(error, "reason", None) or error
-        return False, "Unreachable: {}".format(reason)
+        return False, f"Unreachable: {reason}"
     if not body.startswith(b"StoreDir:"):
-        return False, "{} answered, but not like a Nix binary cache".format(probe_url)
+        return False, f"{probe_url} answered, but not like a Nix binary cache"
     return True, "Nix binary cache answered"
 
 
@@ -70,16 +70,12 @@ def rewrite_nix_conf(cache_url, conf_path=NIX_CONF_PATH):
     channels.nixos.org/flake-registry.json, which is unreachable behind the
     Cache proxy and otherwise fails nixos-install fatally.
     """
-    with open(conf_path, "r") as conf_file:
+    with open(conf_path) as conf_file:
         original_lines = conf_file.read().splitlines()
     # Drop any existing lines for the keys we set below so re-running is
     # idempotent and the stock defaults don't linger.
     rewritten_keys = {"substituters", "flake-registry"}
-    kept = [
-        line
-        for line in original_lines
-        if line.split("=", 1)[0].strip() not in rewritten_keys
-    ]
+    kept = [line for line in original_lines if line.split("=", 1)[0].strip() not in rewritten_keys]
     kept += [
         "",
         "# Rerouted to the Cache proxy by the proxied installer (Proxy screen).",
@@ -110,7 +106,7 @@ def apply_proxied(
     system never ends up half-configured.
     """
     if not CACHE_URL_RE.match(cache_url):
-        raise ValueError("malformed cache URL: {!r}".format(cache_url))
+        raise ValueError(f"malformed cache URL: {cache_url!r}")
     rewrite_nix_conf(cache_url, conf_path)
     if restart_daemon:
         subprocess.run(["systemctl", "restart", "nix-daemon.service"], check=True)
@@ -141,9 +137,7 @@ def run_ui():
     heading.set_xalign(0)
     box.pack_start(heading, False, False, 0)
 
-    proxied_radio = Gtk.RadioButton.new_with_label_from_widget(
-        None, "Through the LAN cache proxy (Proxied install)"
-    )
+    proxied_radio = Gtk.RadioButton.new_with_label_from_widget(None, "Through the LAN cache proxy (Proxied install)")
     direct_radio = Gtk.RadioButton.new_with_label_from_widget(
         proxied_radio, "Directly from the internet (Direct install)"
     )
@@ -207,17 +201,14 @@ def run_ui():
             return
         mode, url = selection()
         if mode == "proxied" and not CACHE_URL_RE.match(url):
-            status_label.set_text(
-                "✘ Not a usable URL: plain http(s)://host[:port][/path], "
-                "no spaces or quotes."
-            )
+            status_label.set_text("✘ Not a usable URL: plain http(s)://host[:port][/path], no spaces or quotes.")
             return
         state["probing"] = True
         state["passed"] = None
         continue_button.set_sensitive(False)
         test_button.set_sensitive(False)
         spinner.start()
-        status_label.set_text("Probing {} …".format(url))
+        status_label.set_text(f"Probing {url} …")
 
         def worker():
             ok, message = probe(url)
@@ -239,8 +230,7 @@ def run_ui():
             if result.returncode != 0:
                 details = (result.stderr or result.stdout or "").strip().splitlines()
                 status_label.set_text(
-                    "✘ Rerouting the live environment failed: "
-                    + (details[-1] if details else "unknown error")
+                    "✘ Rerouting the live environment failed: " + (details[-1] if details else "unknown error")
                 )
                 return
         exit_code["value"] = 0
@@ -274,7 +264,7 @@ def main(argv):
         try:
             apply_proxied(argv[2])
         except Exception as error:  # surfaced verbatim in the status label
-            print("proxy-screen --apply: {}".format(error), file=sys.stderr)
+            print(f"proxy-screen --apply: {error}", file=sys.stderr)
             return 1
         return 0
     return run_ui()

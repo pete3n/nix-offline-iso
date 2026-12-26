@@ -1,19 +1,10 @@
-# Placeholder hardware-configuration.nix
-
-# This file only exists so the target system can be evaluated at ISO-build time
-# (and, for the channels installer, so its closure lands in the store). At
-# install time the real `nixos-generate-config` scan regenerates it for the
-# actual machine and the installer restores that generated copy.
-
-# Nothing here needs to match your hardware provided all dependencies are baked
-# into the ISO closure.
-{
-  config,
-  lib,
-  pkgs,
-  modulesPath,
-  ...
-}:
+# Hardware configuration for the example target.
+#
+# offline-install uses this file as it is, because disko owns the disk layout
+# and this ISO cannot rebuild anything at install time. Replace the kernel
+# modules with those your machine needs, which `nixos-generate-config
+# --no-filesystems --show-hardware-config` prints. Declare no fileSystems here.
+{ lib, modulesPath, ... }:
 
 {
   imports = [
@@ -25,22 +16,11 @@
     "nvme"
     "usb_storage"
     "sd_mod"
+    # QEMU/KVM virtual machines.
+    "virtio_pci"
+    "virtio_blk"
+    "virtio_scsi"
   ];
-  boot.initrd.kernelModules = [ ];
-  boot.kernelModules = [ ];
-  boot.extraModulePackages = [ ];
-
-  fileSystems."/" = {
-    device = "/dev/disk/by-uuid/12345678-90ab-cdef-0123-4567890abcde";
-    fsType = "ext4";
-  };
-
-  fileSystems."/boot" = {
-    device = "/dev/disk/by-uuid/A1B2-C345";
-    fsType = "vfat";
-  };
-
-  swapDevices = [ ];
 
   networking.useDHCP = lib.mkDefault true;
 

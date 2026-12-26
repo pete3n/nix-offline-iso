@@ -29,7 +29,7 @@ let
       shared.baseCliInstaller
       (shared.mkIsoModule {
         cfgDir = bake.flakeCfgDir;
-        extraStoreContents = bake.extraStoreContents;
+        inherit (bake) extraStoreContents;
       })
     ];
   };
@@ -37,19 +37,24 @@ let
   # Channels installer. The target is built separately and its closure +
   # derivation closure are baked into the ISO store so the install can
   # rebuild the hardware-config diff offline.
-  channelsToplevel =
-    (nixpkgs.lib.nixosSystem {
-      inherit system;
-      modules = [
-        ./configs/channels/configuration.nix
-        { system.includeBuildDependencies = true; }
-      ];
-    }).config.system.build.toplevel;
+  channelsTarget = nixpkgs.lib.nixosSystem {
+    inherit system;
+    modules = [
+      ./configs/channels/configuration.nix
+      { system.includeBuildDependencies = true; }
+    ];
+  };
+  channelsToplevel = shared.requireTargetSystem {
+    inherit system;
+    variantName = "nixos-cli-offline";
+    targetConfig = channelsTarget;
+  } channelsTarget.config.system.build.toplevel;
 
   channelsInstaller = nixpkgs.lib.nixosSystem {
     inherit system;
     modules = [
       shared.offlineNixModule
+      shared.offlineChannelsModule
       installerModule
       shared.baseCliInstaller
       (shared.mkIsoModule {

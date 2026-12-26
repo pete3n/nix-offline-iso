@@ -23,20 +23,21 @@ fake_locales=/nix/store/00000000000000000000000000000000-fake-glibc-locales
 
 # Cut everything before the extensions attr first so the range match lands on the right one.
 sed -n '/calamares-nixos-extensions = prev.calamares-nixos-extensions.overrideAttrs/,$p' \
-    "$flake_dir/variants/nixos-graphical-proxied/iso.nix" \
-  | sed -n "/postInstall = (old.postInstall or/,/^      '';/{p; /^      '';/q}" \
-  | sed '1d;$d' \
-  | sed "s|\${../../calamares/welcome-proxied.conf}|$flake_dir/calamares/welcome-proxied.conf|g
+	"$flake_dir/variants/nixos-graphical-proxied/iso.nix" \
+	| sed -n "/postInstall = (old.postInstall or/,/^      '';/{p; /^      '';/q}" \
+	| sed '1d;$d' \
+	| sed "s|\${../../calamares/welcome-proxied.conf}|$flake_dir/calamares/welcome-proxied.conf|g
          s|\${../../calamares/locale.conf}|$flake_dir/calamares/locale.conf|g
-         s|\${../../calamares/inject/proxy-persist.py}|$flake_dir/calamares/inject/proxy-persist.py|g
+         s|\${../../calamares/inject/proxy-persist.py.in}|$flake_dir/calamares/inject/proxy-persist.py.in|g
          s|\${final.glibcLocales}|$fake_locales|g" \
-  > "$work/postinstall.sh"
+		>"$work/postinstall.sh"
 
 # Any leftover interpolation means flake.nix gained one this script does not
 # know how to resolve: update the sed above.
 # shellcheck disable=2016
 if grep -n '\${' "$work/postinstall.sh"; then
-  echo "FAIL: unresolved Nix interpolation in extracted postInstall"; exit 1
+	echo "FAIL: unresolved Nix interpolation in extracted postInstall"
+	exit 1
 fi
 
 out=$work/out
@@ -52,11 +53,17 @@ sed -i "s|@glibcLocales@|$fake_locales|g" "$out/etc/calamares/modules/locale.con
 
 # stdenv's substituteInPlace, reduced to the --replace-fail form we use.
 substituteInPlace() {
-  local file=$1 flag=$2 from=$3 to=$4
-  [ "$flag" = --replace-fail ] || { echo "substituteInPlace stub: unsupported flag $flag"; return 1; }
-  grep -qF "$from" "$file" || { echo "substituteInPlace: pattern not found in $file: $from"; return 1; }
-  python3 -c 'import sys; p, f, t = sys.argv[1:4]; s = open(p).read(); open(p, "w").write(s.replace(f, t))' \
-    "$file" "$from" "$to"
+	local file=$1 flag=$2 from=$3 to=$4
+	[ "$flag" = --replace-fail ] || {
+		echo "substituteInPlace stub: unsupported flag $flag"
+		return 1
+	}
+	grep -qF "$from" "$file" || {
+		echo "substituteInPlace: pattern not found in $file: $from"
+		return 1
+	}
+	python3 -c 'import sys; p, f, t = sys.argv[1:4]; s = open(p).read(); open(p, "w").write(s.replace(f, t))' \
+		"$file" "$from" "$to"
 }
 
 # shellcheck disable=1091
@@ -66,40 +73,52 @@ echo "ok: postInstall ran to completion"
 w=$out/etc/calamares/modules/welcome.conf
 grep -q 'Proxied-installer welcome.conf' "$w"
 if grep -qE '^[[:space:]]*-[[:space:]]*internet[[:space:]]*$|^[[:space:]]*internetCheckUrl' "$w"; then
-  echo "FAIL: functional internet requirement still present in welcome.conf"; exit 1
+	echo "FAIL: functional internet requirement still present in welcome.conf"
+	exit 1
 fi
 echo "ok: welcome.conf replaced, internet requirement gone"
 
 l=$out/etc/calamares/modules/locale.conf
 if grep -qE '^[[:space:]]*geoip[[:space:]]*:' "$l"; then
-  echo "FAIL: geoip block still present in locale.conf"; exit 1
+	echo "FAIL: geoip block still present in locale.conf"
+	exit 1
 fi
 grep -q "localeGenPath: $fake_locales/share/i18n/SUPPORTED" "$l"
 if grep -q '@glibcLocales@' "$l"; then
-  echo "FAIL: @glibcLocales@ left unsubstituted in locale.conf"; exit 1
+	echo "FAIL: @glibcLocales@ left unsubstituted in locale.conf"
+	exit 1
 fi
 echo "ok: locale.conf geoip-free, glibcLocales re-substituted"
 
 s=$out/etc/calamares/settings.conf
 for keep in welcome locale keyboard users packagechooser 'notesqml@unfree' \
-            partition summary mount nixos umount finished; do
-  grep -qE "^[[:space:]]*-[[:space:]]*${keep}[[:space:]]*\$" "$s" \
-    || { echo "FAIL: stock sequence entry '$keep' missing from settings.conf"; exit 1; }
+	partition summary mount nixos umount finished; do
+	grep -qE "^[[:space:]]*-[[:space:]]*${keep}[[:space:]]*\$" "$s" \
+		|| {
+			echo "FAIL: stock sequence entry '$keep' missing from settings.conf"
+			exit 1
+		}
 done
 echo "ok: full stock page/job sequence intact"
 
 m=$out/lib/calamares/modules/nixos/main.py
 python3 -m py_compile "$m"
 [ "$(grep -c 'proxied-iso: persist the Cache URL' "$m")" = 1 ] \
-  || { echo "FAIL: proxy-persist block not inserted exactly once"; exit 1; }
+	|| {
+		echo "FAIL: proxy-persist block not inserted exactly once"
+		exit 1
+	}
 inj_line=$(grep -n 'proxied-iso: persist the Cache URL' "$m" | head -1 | cut -d: -f1)
 tail_line=$(grep -nE '^[[:space:]]*cfg \+= cfgtail[[:space:]]*$' "$m" | head -1 | cut -d: -f1)
 [ "$inj_line" -lt "$tail_line" ] \
-  || { echo "FAIL: proxy-persist block landed after cfg += cfgtail"; exit 1; }
+	|| {
+		echo "FAIL: proxy-persist block landed after cfg += cfgtail"
+		exit 1
+	}
 echo "ok: main.py compiles; persist block inserted once, before cfg += cfgtail"
 
 sed -n '/# --- proxied-iso: persist the Cache URL into the target ---/,/# --- end proxied-iso persist ---/p' \
-  "$m" > "$work/block.py"
+	"$m" >"$work/block.py"
 python3 - "$work/block.py" "$work" <<'PYEOF'
 import re
 import sys
@@ -212,31 +231,36 @@ PYEOF
 fake_proxy_screen=/nix/store/00000000000000000000000000000000-proxy-screen/bin/proxy-screen
 
 sed -n '/calamares-nixos = prev.calamares-nixos.overrideAttrs/,$p' "$flake_dir/variants/nixos-graphical-proxied/iso.nix" \
-  | sed -n "/postInstall = (old.postInstall or/,/^      '';/{p; /^      '';/q}" \
-  | sed '1d;$d' \
-  | sed "s|\${../../calamares/proxy-screen-launch.in}|$flake_dir/calamares/proxy-screen-launch.in|g
+	| sed -n "/postInstall = (old.postInstall or/,/^      '';/{p; /^      '';/q}" \
+	| sed '1d;$d' \
+	| sed "s|\${../../calamares/proxy-screen-launch.in}|$flake_dir/calamares/proxy-screen-launch.in|g
          s|\${final.proxy-screen}/bin/proxy-screen|$fake_proxy_screen|g" \
-  > "$work/desktop-patch.sh"
+		>"$work/desktop-patch.sh"
 # shellcheck disable=2016
 if grep -n '\${' "$work/desktop-patch.sh"; then
-  echo "FAIL: unresolved Nix interpolation in extracted desktop patch"; exit 1
+	echo "FAIL: unresolved Nix interpolation in extracted desktop patch"
+	exit 1
 fi
 
 # stdenv's substitute, reduced to the --subst-var-by form.
 substitute() {
-  local src=$1 dst=$2; shift 2
-  cp "$src" "$dst"
-  while [ $# -gt 0 ]; do
-    [ "$1" = --subst-var-by ] || { echo "substitute stub: unsupported $1"; return 1; }
-    python3 -c 'import sys; p, f, t = sys.argv[1:4]; s = open(p).read(); open(p, "w").write(s.replace(f, t))' \
-      "$dst" "@$2@" "$3"
-    shift 3
-  done
+	local src=$1 dst=$2
+	shift 2
+	cp "$src" "$dst"
+	while [ $# -gt 0 ]; do
+		[ "$1" = --subst-var-by ] || {
+			echo "substitute stub: unsupported $1"
+			return 1
+		}
+		python3 -c 'import sys; p, f, t = sys.argv[1:4]; s = open(p).read(); open(p, "w").write(s.replace(f, t))' \
+			"$dst" "@$2@" "$3"
+		shift 3
+	done
 }
 
 out=$work/calamares-out
 mkdir -p "$out/share/applications" "$out/bin"
-cat > "$out/share/applications/calamares.desktop" <<'DESKTOP'
+cat >"$out/share/applications/calamares.desktop" <<'DESKTOP'
 [Desktop Entry]
 Type=Application
 Name=Install System
@@ -244,18 +268,29 @@ Exec=sh -c "pkexec calamares"
 Icon=calamares
 DESKTOP
 
-
 # shellcheck disable=1091
 . "$work/desktop-patch.sh"
 
 launcher=$out/bin/proxy-screen-launch
-[ -x "$launcher" ] || { echo "FAIL: launcher not generated/executable"; exit 1; }
+[ -x "$launcher" ] || {
+	echo "FAIL: launcher not generated/executable"
+	exit 1
+}
 grep -qF "$fake_proxy_screen || exit \$?" "$launcher" \
-  || { echo "FAIL: launcher does not gate on the Proxy screen"; exit 1; }
+	|| {
+		echo "FAIL: launcher does not gate on the Proxy screen"
+		exit 1
+	}
 grep -qF 'exec sh -c "pkexec calamares"' "$launcher" \
-  || { echo "FAIL: launcher lost the stock Exec command"; exit 1; }
+	|| {
+		echo "FAIL: launcher lost the stock Exec command"
+		exit 1
+	}
 grep -q "^Exec=$out/bin/proxy-screen-launch$" "$out/share/applications/calamares.desktop" \
-  || { echo "FAIL: desktop Exec not rewritten to the launcher"; exit 1; }
+	|| {
+		echo "FAIL: desktop Exec not rewritten to the launcher"
+		exit 1
+	}
 sh -n "$launcher"
 echo "ok: desktop entry rewired; generated launcher gates and preserves stock Exec"
 

@@ -76,7 +76,7 @@ calamares/
   locale.conf                 replaces upstream's (geoip removed)
   proxy-screen.py             the Proxy screen (GTK dialog + --apply root helper)
   proxy-screen-launch.in      launcher template: screen gates, then stock Exec
-  inject/proxy-persist.py     injected into the nixos module: persists the Cache URL
+  inject/proxy-persist.py.in  injected into the nixos module: persists the Cache URL
 tools/
   test-overlay.sh             overlay simulation + injection tests
   test-proxy-screen.sh        Proxy screen logic tests

@@ -1,0 +1,98 @@
+# Each job calls checks/run, so the same command reproduces a failure
+# locally. GitHub's runners are too small to build the offline ISOs: run
+# `checks/run build` and `checks/run install` by hand before a release.
+#
+# CI never pushes a fix. Run `checks/run format` locally, commit what it
+# changed, and push again.
+name: checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+# No job here writes to the repository.
+permissions:
+  contents: read
+
+# A newer push to the same branch makes an older run's result moot.
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  formatting:
+    # A push already checked any pull request from this repository's own
+    # branches. Only a fork needs the pull_request run.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    steps:
+      # Nix may refuse to read a flake from a shallow clone.
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: cachix/install-nix-action@v31
+      - run: checks/run format
+
+  linting:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: cachix/install-nix-action@v31
+      - run: checks/run lint
+
+  # A change to an ISO's sources makes its recorded test results stale. This
+  # fails until the badges say so.
+  badges:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - run: checks/run badges
+
+  # The style jobs take seconds and the rest takes minutes, so it waits.
+  variants:
+    needs: [formatting, linting]
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    outputs:
+      list: ${{ steps.list.outputs.list }}
+    steps:
+      - uses: actions/checkout@v6
+      - id: list
+        run: echo "list=$(checks/run variants)" >> "$GITHUB_OUTPUT"
+
+  # One job per ISO, for x86_64 and aarch64 together.
+  evaluate:
+    needs: variants
+    name: evaluate (${{ matrix.variant }})
+    strategy:
+      # Report every broken ISO, not only the first.
+      fail-fast: false
+      matrix:
+        variant: ${{ fromJSON(needs.variants.outputs.list) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: cachix/install-nix-action@v31
+      - run: checks/run eval ${{ matrix.variant }}
+
+  harness:
+    needs: [formatting, linting]
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: cachix/install-nix-action@v31
+      # One harness works offline and needs these variants' inputs in the store.
+      - run: checks/run eval determinate-cli-offline nixos-cli-offline nixos-graphical-offline
+      - run: checks/run harness

@@ -2,15 +2,27 @@
   description = "Example offline flake target configuration (Determinate Nix)";
 
   inputs = {
-    # Indirect nixpkgs reference resolved via flake registry
-    nixpkgs.url = "nixpkgs";
+    # Name the release. A bare "nixpkgs" resolves through the flake registry,
+    # which follows unstable.
+    nixpkgs.url = "github:nixos/nixpkgs/nixos-26.05";
 
     # Determinate Nix pinned to major version 3.
     determinate.url = "https://flakehub.com/f/DeterminateSystems/determinate/3";
+
+    # disko partitions the disk that disko.nix declares.
+    disko = {
+      url = "github:nix-community/disko";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs =
-    { nixpkgs, determinate, ... }:
+    {
+      nixpkgs,
+      determinate,
+      disko,
+      ...
+    }:
     {
       # The offline installer auto-selects this attribute: it uses the sole
       # nixosConfigurations entry if there is exactly one, otherwise it looks
@@ -22,6 +34,8 @@
           # what makes the installed system run Determinate Nix rather than
           # upstream Nix.
           determinate.nixosModules.default
+          disko.nixosModules.disko
+          ./disko.nix
           ./configuration.nix
         ];
       };

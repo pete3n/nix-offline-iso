@@ -84,6 +84,19 @@ rec {
         flake-registry = "";
       };
       nix.registry = lib.mkForce { };
+
+      # The offline contract is zero network attempts, and the time client looks
+      # up its servers from boot. This affects the live installer only: each
+      # target configuration decides whether the installed system syncs time.
+      services.timesyncd.enable = lib.mkForce false;
+    };
+
+  # Channels installs build from <nixpkgs>. NixOS points that name at the flake
+  # registry, which offlineNixModule empties, so name the baked source instead.
+  offlineChannelsModule =
+    { lib, ... }:
+    {
+      nix.nixPath = lib.mkForce [ "nixpkgs=${nixpkgs}" ];
     };
 
   # Shared ISO image module. `cfgDir` is copied to /iso/nix-cfg; the
@@ -124,7 +137,7 @@ rec {
   # products (nixos-cli-offline, determinate-cli-offline).
   mkOfflineCliInstallerModule =
     {
-      extraPackages ? (pkgs: [ ]),
+      extraPackages ? (_pkgs: [ ]),
     }:
     (
       { pkgs, lib, ... }:
@@ -191,23 +204,23 @@ rec {
 
         # Shown at the console login of the live installer.
         users.motd = lib.mkForce ''
-	NixOS offline installer
+          	NixOS offline installer
 
-	Keyboard not US-QWERTY? Change the console layout, e.g. loadkeys dvorak
-	(back to QWERTY: loadkeys us  |  list layouts: localectl list-keymaps)
+          	Keyboard not US-QWERTY? Change the console layout, e.g. loadkeys dvorak
+          	(back to QWERTY: loadkeys us  |  list layouts: localectl list-keymaps)
 
-	1. Partition and mount your target at /mnt
-		- For help with partitioning commands run: partition-help
-		- Let the installer auto-partition a basic Linux layout 
-		 (EFI, swap, root partition) with: sudo offline-install --disk /dev/sdX
-		- If disko has been configured, just run: sudo offline-install --host <name>
+          	1. Partition and mount your target at /mnt
+          		- For help with partitioning commands run: partition-help
+          		- Let the installer auto-partition a basic Linux layout 
+          		 (EFI, swap, root partition) with: sudo offline-install --disk /dev/sdX
+          		- If disko has been configured, just run: sudo offline-install --host <name>
 
-	2. Edit /tmp/nix-cfg/configuration.nix if needed (e.g. for LUKS device)
+          	2. Edit /tmp/nix-cfg/configuration.nix if needed (e.g. for LUKS device)
 
-	3. Run: sudo offline-install
+          	3. Run: sudo offline-install
 
-	The target host configuration is located at: /tmp/nix-cfg
-          '';
+          	The target host configuration is located at: /tmp/nix-cfg
+        '';
 
         # Allow SSH in to run offline-install. The stock installer
         # enables sshd but leaves root key-only with no password; set one here.
@@ -222,11 +235,33 @@ rec {
       }
     );
 
+  # Returns `value` only when the target runs on the installer's architecture.
+  # The example targets are x86_64-linux whatever the ISO is built for, so an
+  # aarch64 ISO would otherwise carry a system its machine cannot boot.
+  requireTargetSystem =
+    {
+      variantName,
+      system,
+      targetConfig,
+    }:
+    value:
+    let
+      targetSystem = targetConfig.pkgs.stdenv.hostPlatform.system;
+    in
+    if targetSystem == system then
+      value
+    else
+      throw ''
+        nix-offline-iso (${variantName}): target architecture mismatch.
+        The installer is ${system} but the target configuration is
+        ${targetSystem}. Supply a ${system} target configuration.
+      '';
+
   # The flake-target bake: everything an offline flake install needs in the
   # ISO store, derived from the target flake input (so a production build
   # can point it at a private flake with:
-  # `--override-input target-<product> path:/your/flake`. This reads the lock 
-	# from the input's own source, not a hardcoded repo path.
+  # `--override-input target-<product> path:/your/flake`. This reads the lock
+  # from the input's own source, not a hardcoded repo path.
   mkFlakeTargetBake =
     {
       system,
@@ -255,20 +290,22 @@ rec {
       targetConfigs = targetFlake.nixosConfigurations;
       targetNames = builtins.attrNames targetConfigs;
       targetConfig =
-        if targetConfigs ? nixos then
-          targetConfigs.nixos
-        else if builtins.length targetNames == 1 then
-          targetConfigs.${builtins.head targetNames}
-        else
-          throw ''
-            nix-offline-iso (${variantName}): the target flake exposes multiple
-            nixosConfigurations (${builtins.concatStringsSep ", " targetNames})
-            and none named "nixos". The ISO bakes exactly one config's closure,
-            so name your install target "nixos" or expose a single
-            configuration.
-          '';
+        targetConfigs.nixos or (
+          if builtins.length targetNames == 1 then
+            targetConfigs.${builtins.head targetNames}
+          else
+            throw ''
+              nix-offline-iso (${variantName}): the target flake exposes multiple
+              nixosConfigurations (${builtins.concatStringsSep ", " targetNames})
+              and none named "nixos". The ISO bakes exactly one config's closure,
+              so name your install target "nixos" or expose a single
+              configuration.
+            ''
+        );
 
-      targetToplevel = targetConfig.config.system.build.toplevel;
+      targetToplevel = requireTargetSystem {
+        inherit variantName system targetConfig;
+      } targetConfig.config.system.build.toplevel;
 
       # If the target declares a disko layout, bake its partition/format/mount
       # script (and its runtime closure) into the ISO store so offline-install
@@ -328,8 +365,7 @@ rec {
       # tree, which the ISO carries whole (see flakeSubdir). There is nothing
       # to fetch or repin, so it is kept exactly as locked.
       isRelativePath =
-        node:
-        (node.locked.type or "") == "path" && !(nixpkgs.lib.hasPrefix "/" (node.locked.path or "/"));
+        node: (node.locked.type or "") == "path" && !(nixpkgs.lib.hasPrefix "/" (node.locked.path or "/"));
 
       pinNode =
         _name: node:
@@ -342,7 +378,7 @@ rec {
               locked = {
                 type = "path";
                 path = fetched.outPath;
-                narHash = fetched.narHash;
+                inherit (fetched) narHash;
               }
               // (if node.locked ? lastModified then { inherit (node.locked) lastModified; } else { })
               # Carry rev/revCount through the repin (path refs accept them).
@@ -366,13 +402,21 @@ rec {
         map (entry: entry.source) (builtins.attrValues pinned)
       );
 
+      # A default target's outPath points into this whole repo. Copying just the
+      # flake into its own store path keeps unrelated edits, such as to a README,
+      # from changing the ISO.
+      flakeOnly = builtins.path {
+        name = "target-flake";
+        path = targetFlake.outPath;
+      };
+
       # The config the ISO carries to /iso/nix-cfg: the target's whole
       # source tree when it lives in a subdirectory (with that subdirectory
       # named in .flake-dir for offline-install), else just the flake.
       flakeCfgDir = pkgs.runCommand "offline-flake-cfg" { } (
         if flakeSubdir == "" then
           ''
-            cp -r ${targetFlake} $out
+            cp -r ${flakeOnly} $out
             chmod -R u+w $out
             cp ${pkgs.writeText "flake.lock" offlineLock} $out/flake.lock
             # Keep it writable in case nix ever wants to touch it on the target.

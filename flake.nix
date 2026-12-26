@@ -1,8 +1,8 @@
 {
   description = "NixOS installer ISO builder for offline and proxied installs.";
 
-  # Each offline variant's example target is a path-input subflake with its own 
-	# committed lock; production ISOs point the input at a private flake instead:
+  # Each offline variant's example target is a path-input subflake with its own
+  # committed lock; production ISOs point the input at a private flake instead:
   #   nix build .#installer-iso-determinate-cli-offline \
   #     --override-input target-determinate-cli-offline path:/your/flake
   # The proxied variantss deliberately have no target input.
@@ -32,7 +32,7 @@
         builderSource = self.outPath;
       };
 
-      # Instantiate every variant's wiring for one system. 
+      # Instantiate every variant's wiring for one system.
       variantsFor = system: {
         nixos-cli-offline = import ./variants/nixos-cli-offline/iso.nix {
           inherit nixpkgs shared system;
@@ -43,11 +43,21 @@
           targetFlake = inputs.target-nixos-graphical-offline;
         };
         determinate-cli-offline = import ./variants/determinate-cli-offline/iso.nix {
-          inherit nixpkgs determinate shared system;
+          inherit
+            nixpkgs
+            determinate
+            shared
+            system
+            ;
           targetFlake = inputs.target-determinate-cli-offline;
         };
         determinate-cli-proxied = import ./variants/determinate-cli-proxied/iso.nix {
-          inherit nixpkgs determinate shared system;
+          inherit
+            nixpkgs
+            determinate
+            shared
+            system
+            ;
         };
         nixos-graphical-proxied = import ./variants/nixos-graphical-proxied/iso.nix {
           inherit nixpkgs shared system;

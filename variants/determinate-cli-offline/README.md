@@ -45,10 +45,11 @@ The installer is the stock NixOS **minimal** (console) image
 (`installation-cd-minimal`). The ISO simply ships an `offline-install` script 
 (`cli/offline-install.sh`) and a login hint. When you run it, the script:
 
-1. Runs `nixos-generate-config --root /mnt` and preserves the freshly generated
-   `hardware-configuration.nix`.
+1. Asks for confirmation, then runs disko to erase, partition and mount the disk
+   that your config declares. The example declares `/dev/vda` in
+   `configs/flake/disko.nix`; change it to your machine's disk.
 2. Copies your files from `/tmp/nix-cfg` or `/iso/nix-cfg` into
-   `/mnt/etc/nixos`, then restores the generated `hardware-configuration.nix`.
+   `/mnt/etc/nixos`, including your own `hardware-configuration.nix`.
    Your config owns users and passwords (see
    [Users and passwords](#users-and-passwords)).
 3. Builds the system **in the live installer store** via

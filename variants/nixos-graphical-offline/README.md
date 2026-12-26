@@ -58,7 +58,7 @@ The overlay:
 1. Ships a modified `calamares/welcome.conf` that drops the `internet`
    requirement check.
 2. Injects a config-copy step into the installer's `nixos` module
-   (`calamares/inject/config-copy.py`) that copies your files from
+   (`calamares/inject/config-copy.py.in`) that copies your files from
    `/tmp/nix-cfg` or `/iso/nix-cfg` into `/etc/nixos`, preserving the
    freshly generated `hardware-configuration.nix`.
 3. Removes the Calamares pages whose choices your configuration overrides:
@@ -89,7 +89,7 @@ from sources already in the store.
 flake.nix                     ISO builder + overlay
 calamares/
   welcome.conf                replaces upstream's (internet requirement removed)
-  inject/config-copy.py       block injected into the installer's nixos module
+  inject/config-copy.py.in    block injected into the installer's nixos module
 configs/
   channels/                   example channels target (configuration.nix)
   flake/                      example flake target (flake.nix + configuration.nix)

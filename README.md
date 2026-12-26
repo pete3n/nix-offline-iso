@@ -1,5 +1,7 @@
 # nix-offline-iso
 
+[![checks](https://github.com/pete3n/nix-offline-iso/actions/workflows/checks.yml/badge.svg)](https://github.com/pete3n/nix-offline-iso/actions/workflows/checks.yml)
+
 This repo provides [NixOS](https://nixos.org) ISO builders for offline and proxied networks.
 The offline installation ISOs save every dependency in the ISO's store, and 
 proxied installs source flake inputs through a reverse-proxy / Nix binary cache 
@@ -16,6 +18,25 @@ server. Each installer variant comes with a NixOS community version and a
 | nixos-graphical-proxied | Nixos.org | Gnome + Calamares | Reverse-proxy |
 | determinate-cli-offline | Determinate | CLI + script | Completely offline |
 | determinate-cli-proxied | Determinate | CLI + script | Reverse-proxy |
+
+## Status
+
+The `checks` badge above shows GitHub's checks: style, evaluation of every ISO,
+and the logic harnesses. GitHub's runners are too small to build the offline
+ISOs, so the table shows x86_64 results that `checks/run build` and
+`checks/run install` record on a maintainer's machine. A result turns **stale**
+when the ISO's sources change after the test. The files in `checks/status/`
+give each result's date and nixpkgs commit.
+
+| ISO | Build | Boot | Install | Offline rebuild |
+|---|---|---|---|---|
+| nixos-cli-offline | ![build](checks/status/nixos-cli-offline-build.svg) | ![boot](checks/status/nixos-cli-offline-boot.svg) | ![install](checks/status/nixos-cli-offline-install.svg) | ![rebuild](checks/status/nixos-cli-offline-rebuild.svg) |
+| nixos-cli-offline-channels | ![build](checks/status/nixos-cli-offline-channels-build.svg) | ![boot](checks/status/nixos-cli-offline-channels-boot.svg) | ![install](checks/status/nixos-cli-offline-channels-install.svg) | ![rebuild](checks/status/nixos-cli-offline-channels-rebuild.svg) |
+| nixos-graphical-offline | ![build](checks/status/nixos-graphical-offline-build.svg) | ![boot](checks/status/nixos-graphical-offline-boot.svg) | ![install](checks/status/nixos-graphical-offline-install.svg) | ![rebuild](checks/status/nixos-graphical-offline-rebuild.svg) |
+| nixos-graphical-offline-channels | ![build](checks/status/nixos-graphical-offline-channels-build.svg) | ![boot](checks/status/nixos-graphical-offline-channels-boot.svg) | ![install](checks/status/nixos-graphical-offline-channels-install.svg) | ![rebuild](checks/status/nixos-graphical-offline-channels-rebuild.svg) |
+| nixos-graphical-proxied | ![build](checks/status/nixos-graphical-proxied-build.svg) | ![boot](checks/status/nixos-graphical-proxied-boot.svg) | ![install](checks/status/nixos-graphical-proxied-install.svg) | n/a |
+| determinate-cli-offline | ![build](checks/status/determinate-cli-offline-build.svg) | ![boot](checks/status/determinate-cli-offline-boot.svg) | ![install](checks/status/determinate-cli-offline-install.svg) | ![rebuild](checks/status/determinate-cli-offline-rebuild.svg) |
+| determinate-cli-proxied | ![build](checks/status/determinate-cli-proxied-build.svg) | ![boot](checks/status/determinate-cli-proxied-boot.svg) | ![install](checks/status/determinate-cli-proxied-install.svg) | n/a |
 
 ## Intent
 
@@ -53,8 +74,13 @@ Per-variant usage is located in `variants/<variant>/README.md`.
 To cross-build for aarch64/x86_64 specify the output arch in the build command:
 
 ```
-nix build .#packages.aarch-64-linux.installer-iso-nixos-cli-offline
+nix build .#packages.aarch64-linux.installer-iso-determinate-cli-proxied
 ```
+
+We evaluate the aarch64 ISOs but do not test installs with them. The example
+targets are x86_64-linux, so an aarch64 offline ISO needs your own aarch64
+target configuration. The build stops with an error if the two architectures
+differ.
 
 ## Offline vs. Proxy Installers
 
@@ -132,16 +158,26 @@ cli/                    # console installers (offline-install, proxied-install, 
 calamares/              # calamares mods (overlay config files, proxy screen, injects)
 variants/<variant>/     # per-variant config (iso.nix), README, example configs (offline only)
 tools/                  # test harnesses to validate before building an ISO
+checks/                 # entry point for CI and local checks, VM install test
 ```
 
 ## Testing
+
+`checks/run` is the entry point for every check, both locally and in CI. Run it
+without arguments to list the commands. GitHub runs `format`, `lint`, `eval` and
+`harness` on every push. Its runners are too small for the offline ISOs, so run
+`checks/run build` and `checks/run install` locally before a release. `install`
+boots each ISO in an isolated VM, installs it, boots the result and rebuilds it
+offline. It covers the offline CLI ISOs so far, needs KVM, and fails if the live
+installer tries to reach the internet.
 
 Every harness in `tools/` runs quickly without building an ISO:
 `test-offline-install-args.sh` (installer arg safety for disk partitioning), 
 `test-offline-rebuild.sh <variant-configs>` (target config offline rebuild test),
 `test-overlay.sh` / `test-proxy-screen.sh` (proxy URL config test), 
 `test-proxied-install.sh`, `test-flake-subdir.sh` (what the bake copies to
-`/iso/nix-cfg` for default and `?dir=` targets). `test-drv-identity.sh` (needs
+`/iso/nix-cfg` for default and `?dir=` targets), `test-vm-traffic.sh` (the VM
+test's network check). `test-drv-identity.sh` (needs
 network) dry-runs the `determinate-cli-offline` build and fails if it would
 compile Determinate Nix from source; run it before building that ISO. 
 

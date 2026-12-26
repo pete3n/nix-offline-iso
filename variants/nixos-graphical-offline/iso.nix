@@ -12,7 +12,7 @@
   system,
 }:
 let
-  calamaresOverlay = final: prev: {
+  calamaresOverlay = _final: prev: {
     calamares-nixos-extensions = prev.calamares-nixos-extensions.overrideAttrs (old: {
       postInstall = (old.postInstall or "") + ''
         # 1. Disable the online check.
@@ -24,7 +24,7 @@ let
         awk 'FNR==NR { block = block $0 ORS; next }
         		 /# build nixos-install command/ && !done { printf "%s", block; done = 1 }
         		 { print }' \
-        	${../../calamares/inject/config-copy.py} "$main" > "$main.new"
+        	${../../calamares/inject/config-copy.py.in} "$main" > "$main.new"
         grep -q "offline-iso: copy user-provided configuration" "$main.new" \
         	|| { echo "ERROR: config-copy anchor missing in main.py"; exit 1; }
         mv "$main.new" "$main"
@@ -79,7 +79,7 @@ let
         # Bake the path-pinned copy (not the raw target) so the installed
         # flake resolves nixpkgs from the store offline.
         cfgDir = bake.flakeCfgDir;
-        extraStoreContents = bake.extraStoreContents;
+        inherit (bake) extraStoreContents;
       })
     ];
   };
@@ -92,6 +92,7 @@ let
     modules = [
       { nixpkgs.overlays = [ calamaresOverlay ]; }
       shared.offlineNixModule
+      shared.offlineChannelsModule
       zfsWarningFix
       shared.baseGraphicalInstaller
       ./configs/channels/configuration.nix
@@ -114,5 +115,11 @@ in
   configs.flake = flakeInstaller;
   configs.channels = channelsInstaller;
   isos.flake = flakeInstaller.config.system.build.isoImage;
-  isos.channels = channelsInstaller.config.system.build.isoImage;
+  # The target configuration is part of this installer, so its architecture
+  # also decides which machines can boot the ISO.
+  isos.channels = shared.requireTargetSystem {
+    inherit system;
+    variantName = "nixos-graphical-offline";
+    targetConfig = channelsInstaller;
+  } channelsInstaller.config.system.build.isoImage;
 }
