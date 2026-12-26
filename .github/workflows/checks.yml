@@ -1,6 +1,6 @@
 # Each job calls checks/run, so the same command reproduces a failure
 # locally. GitHub's runners are too small to build the offline ISOs: run
-# `checks/run build` and `checks/run install` by hand before a release.
+# `checks/run build`, `install` and `boot` by hand before a release.
 #
 # CI never pushes a fix. Run `checks/run format` locally, commit what it
 # changed, and push again.

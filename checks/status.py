@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Record local test results and draw the README's status badges.
 
-GitHub's runners cannot build the offline ISOs, so `checks/run build` and
-`checks/run install` record their results in checks/status/. Each result stores
-a fingerprint of the sources it tested. When those sources change, the badge
+GitHub's runners cannot build the offline ISOs, so `checks/run build`, `boot`
+and `install` record their results in checks/status/. Each result stores a
+fingerprint of the sources it tested. When those sources change, the badge
 turns to "stale" until someone repeats the test, so an old pass cannot vouch
 for new code.
 
@@ -46,6 +46,8 @@ def fingerprint(variant, check):
     if check != "build":
         # A repaired test must run again before its result counts.
         paths.append("checks/vm_install.py")
+    if check == "boot" and "-graphical-" in variant:
+        paths.append("checks/vm_boot.py")
     listing = subprocess.run(
         ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *paths],
         cwd=ROOT,

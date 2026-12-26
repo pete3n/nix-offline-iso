@@ -23,9 +23,9 @@ server. Each installer variant comes with a NixOS community version and a
 
 The `checks` badge above shows GitHub's checks: style, evaluation of every ISO,
 and the logic harnesses. GitHub's runners are too small to build the offline
-ISOs, so the table shows x86_64 results that `checks/run build` and
-`checks/run install` record on a maintainer's machine. A result turns **stale**
-when the ISO's sources change after the test. The files in `checks/status/`
+ISOs, so the table shows x86_64 results that `checks/run build`,
+`checks/run boot` and `checks/run install` record on a maintainer's machine. A
+result turns **stale** when the ISO's sources change after the test. The files in `checks/status/`
 give each result's date and nixpkgs commit.
 
 | ISO | Build | Boot | Install | Offline rebuild |
@@ -158,7 +158,7 @@ cli/                    # console installers (offline-install, proxied-install, 
 calamares/              # calamares mods (overlay config files, proxy screen, injects)
 variants/<variant>/     # per-variant config (iso.nix), README, example configs (offline only)
 tools/                  # test harnesses to validate before building an ISO
-checks/                 # entry point for CI and local checks, VM install test
+checks/                 # entry point for CI and local checks, VM tests
 ```
 
 ## Testing
@@ -166,10 +166,16 @@ checks/                 # entry point for CI and local checks, VM install test
 `checks/run` is the entry point for every check, both locally and in CI. Run it
 without arguments to list the commands. GitHub runs `format`, `lint`, `eval` and
 `harness` on every push. Its runners are too small for the offline ISOs, so run
-`checks/run build` and `checks/run install` locally before a release. `install`
-boots each ISO in an isolated VM, installs it, boots the result and rebuilds it
-offline. It covers the offline CLI ISOs so far, needs KVM, and fails if the live
-installer tries to reach the internet.
+`checks/run build`, `checks/run install` and `checks/run boot` locally before a
+release. The last two need KVM and test each ISO in an isolated VM:
+
+- `install` covers the offline CLI ISOs. It installs the ISO, boots the result
+  and rebuilds it offline.
+- `boot` covers the graphical ISOs. It reads the VM's screen and waits for the
+  installer window, which is the Proxy screen on the proxied ISO. On the offline
+  ISOs it also moves past the welcome page and searches from GNOME's overview.
+
+Both fail if an offline ISO's live system tries to reach the internet.
 
 Every harness in `tools/` runs quickly without building an ISO:
 `test-offline-install-args.sh` (installer arg safety for disk partitioning), 

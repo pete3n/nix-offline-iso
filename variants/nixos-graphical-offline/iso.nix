@@ -12,15 +12,23 @@
   system,
 }:
 let
-  calamaresOverlay = _final: prev: {
+  calamaresOverlay = final: prev: {
     calamares-nixos-extensions = prev.calamares-nixos-extensions.overrideAttrs (old: {
       postInstall = (old.postInstall or "") + ''
         # 1. Disable the online check.
         cp ${../../calamares/welcome-offline.conf} $out/etc/calamares/modules/welcome.conf
 
+        # 2. Drop the GeoIP lookup that Calamares makes when it starts. The
+        # offline contract is zero network attempts. The stock installPhase
+        # substitutes @glibcLocales@ before postInstall runs, so this file
+        # needs its own substitution.
+        cp ${../../calamares/locale.conf} $out/etc/calamares/modules/locale.conf
+        substituteInPlace $out/etc/calamares/modules/locale.conf \
+        	--replace-fail '@glibcLocales@' '${final.glibcLocales}'
+
         main=$out/lib/calamares/modules/nixos/main.py
 
-        # 2. Inject the user-config copy + flake detection.
+        # 3. Inject the user-config copy + flake detection.
         awk 'FNR==NR { block = block $0 ORS; next }
         		 /# build nixos-install command/ && !done { printf "%s", block; done = 1 }
         		 { print }' \
@@ -29,13 +37,13 @@ let
         	|| { echo "ERROR: config-copy anchor missing in main.py"; exit 1; }
         mv "$main.new" "$main"
 
-        # 3. For a flake install, pass the PRE-BUILT system path via
+        # 4. For a flake install, pass the PRE-BUILT system path via
         # --system (config-copy.py builds it in the live store first).
         sed -i 's|^\([ \t]*\)"nixos-install",|\1"nixos-install",\n\1*(["--system", offline_system_path, "--no-channel-copy"] if offline_system_path else []),|' "$main"
         grep -q -- '"--system", offline_system_path' "$main" \
         	|| { echo "ERROR: nixos-install anchor missing in main.py"; exit 1; }
 
-        # 4. Strip the Calamares pages/jobs whose choices the
+        # 5. Strip the Calamares pages/jobs whose choices the
         # user-provided configuration overrides.
         settings=$out/etc/calamares/settings.conf
         for anchor in users packagechooser 'notesqml@unfree'; do
@@ -63,6 +71,26 @@ let
     boot.zfs.forceImportRoot = false;
   };
 
+  # GNOME asks geoclue for a location at login, and geoclue looks up an online
+  # service. The offline contract is zero network attempts, so never start it.
+  # The package stays: the channels ISO carries only the packages that this
+  # system uses, and an offline install of a GNOME target needs geoclue.
+  noLocationLookup =
+    { lib, ... }:
+    {
+      systemd.services.geoclue.enable = lib.mkForce false;
+    };
+
+  # A search in GNOME's overview starts the search providers of other programs.
+  # GNOME Web's provider then downloads an ad-block list. Search only the
+  # installed applications, which needs no other program.
+  localSearchOnly = {
+    services.desktopManager.gnome.extraGSettingsOverrides = ''
+      [org.gnome.desktop.search-providers]
+      disable-external=true
+    '';
+  };
+
   bake = shared.mkFlakeTargetBake {
     inherit system targetFlake;
     variantName = "nixos-graphical-offline";
@@ -74,6 +102,8 @@ let
       { nixpkgs.overlays = [ calamaresOverlay ]; }
       shared.offlineNixModule
       zfsWarningFix
+      noLocationLookup
+      localSearchOnly
       shared.baseGraphicalInstaller
       (shared.mkIsoModule {
         # Bake the path-pinned copy (not the raw target) so the installed
@@ -94,6 +124,8 @@ let
       shared.offlineNixModule
       shared.offlineChannelsModule
       zfsWarningFix
+      noLocationLookup
+      localSearchOnly
       shared.baseGraphicalInstaller
       ./configs/channels/configuration.nix
       (

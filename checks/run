@@ -16,13 +16,16 @@
 #   checks/run harness             run the logic harnesses in tools/. Run eval
 #                                  first: one harness needs a warm store
 #
-# Locally only (large downloads; install also needs KVM). build and install
-# record their results in checks/status/, which the README's badges show:
+# Locally only (large downloads; install and boot also need KVM). build,
+# install and boot record their results in checks/status/, which the README's
+# badges show:
 #   checks/run rebuild             probe offline rebuilds of the example targets
 #   checks/run build [variant...]  build ISOs, linked as result-iso-<variant>
 #   checks/run install [variant...]
 #                                  install each built ISO in an isolated VM,
 #                                  boot the installed system, and rebuild it
+#   checks/run boot [variant...]   boot each built graphical ISO in an isolated
+#                                  VM and wait for its installer window
 #
 # Pins:
 #   checks/run update              move every lock to one nixpkgs commit and one
@@ -47,9 +50,11 @@ all_variants=(
 	nixos-graphical-proxied
 )
 offline_flake_variants=(determinate-cli-offline nixos-cli-offline nixos-graphical-offline)
-# The VM test does not drive the other variants yet.
+# The VM tests do not install the other variants yet.
 # shellcheck disable=SC2034
 installable_variants=(nixos-cli-offline nixos-cli-offline-channels determinate-cli-offline)
+# shellcheck disable=SC2034
+graphical_variants=(nixos-graphical-offline nixos-graphical-offline-channels nixos-graphical-proxied)
 
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
@@ -227,9 +232,11 @@ build() {
 	printf '\nchecks: built %s\n' "${selected//$'\n'/ }"
 }
 
-install() {
-	local selected variant iso firmware failed=()
-	selected="$(select_variants installable_variants "$@")" || exit 1
+# Runs one VM test script on each selected ISO and records its phases.
+vm_test() {
+	local script="$1" allowed_variants="$2" selected variant iso firmware failed=()
+	shift 2
+	selected="$(select_variants "$allowed_variants" "$@")" || exit 1
 	firmware="$(nix_ build --no-link --print-out-paths --inputs-from . nixpkgs#OVMF.fd)" \
 		|| die "could not fetch the VM firmware."
 	for variant in $selected; do
@@ -240,8 +247,9 @@ install() {
 			continue
 		fi
 		rm -f "result-vm-$variant/phases.json"
-		nix_ shell --inputs-from . nixpkgs#python3 nixpkgs#qemu_kvm nixpkgs#openssh --command \
-			python3 "$checks_dir/vm_install.py" \
+		nix_ shell --inputs-from . nixpkgs#python3 nixpkgs#qemu_kvm nixpkgs#openssh \
+			nixpkgs#imagemagick nixpkgs#tesseract --command \
+			python3 -B "$checks_dir/$script" \
 			--variant "$variant" --iso "$iso" --firmware "$firmware/FV" \
 			--output "result-vm-$variant" \
 			|| failed+=("$variant")
@@ -250,8 +258,16 @@ install() {
 			status record "$variant" --phases "result-vm-$variant/phases.json"
 		fi
 	done
-	[ "${#failed[@]}" -eq 0 ] || die "VM installs failed: ${failed[*]}"
-	printf '\nchecks: every VM install passed.\n'
+	[ "${#failed[@]}" -eq 0 ] || die "VM tests failed: ${failed[*]}"
+	printf '\nchecks: every VM test passed.\n'
+}
+
+install() {
+	vm_test vm_install.py installable_variants "$@"
+}
+
+boot() {
+	vm_test vm_boot.py graphical_variants "$@"
 }
 
 update() {
@@ -279,7 +295,7 @@ update() {
 command_name="${1:-}"
 [ "$#" -eq 0 ] || shift
 case "$command_name" in
-	build | install) "$command_name" "$@" ;;
+	build | install | boot) "$command_name" "$@" ;;
 	format | lint | harness | rebuild | update | badges)
 		[ "$#" -eq 0 ] || usage
 		"$command_name"
