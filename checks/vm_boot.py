@@ -39,6 +39,9 @@ from vm_install import (
 
 PROXY_SCREEN = re.compile(r"how should this install reach", re.IGNORECASE)
 WELCOME_PAGE = re.compile(r"welcome to the .*installer", re.IGNORECASE)
+# The welcome page shows this only after its requirement checks. Until then, the
+# Next button is inactive and its shortcut changes the language instead.
+CHECKS_FINISHED = re.compile(r"this program will ask you", re.IGNORECASE)
 # Every page's sidebar names the location step, so look for the page's own text.
 LOCATION_PAGE = re.compile(r"\bregion:|\bzone:|system language will be", re.IGNORECASE)
 # The test searches for "n", which finds these applications on every ISO.
@@ -63,6 +66,8 @@ class GraphicalMachine(Machine):
             "-chardev", f"socket,id=agent,path={self.agent_path},server=on,wait=off",
             "-device", "virtio-serial-pci",
             "-device", "virtserialport,chardev=agent,name=org.qemu.guest_agent.0",
+            # QEMU's default mouse only moves relative to an unknown position.
+            "-device", "virtio-tablet-pci",
         ]  # fmt: skip
 
     def ask_agent(self, request, arguments=None, timeout=20):
@@ -125,7 +130,8 @@ class GraphicalMachine(Machine):
     def ask_monitor(self, request, arguments):
         """Send one request to QEMU itself."""
         with socket.socket(socket.AF_UNIX) as monitor:
-            monitor.settimeout(20)
+            # A busy host can hold up QEMU, for example while it builds an ISO.
+            monitor.settimeout(60)
             monitor.connect(self.monitor_path)
             stream = monitor.makefile("rw")
             stream.readline()
@@ -143,6 +149,22 @@ class GraphicalMachine(Machine):
     def press(self, *keys):
         """Press a key combination on the VM's keyboard."""
         self.ask_monitor("send-key", {"keys": [{"type": "qcode", "data": key} for key in keys]})
+
+    def click_installer(self):
+        """Click the installer's title text, which reacts to no click.
+
+        On NixOS 26.11, GNOME opens the installer behind the login overview and then
+        gives it no keyboard input until the user clicks inside its window.
+        """
+        # QEMU maps the whole screen to 0-32767 on both axes. GNOME centers the
+        # window, so this point is right of its sidebar at any resolution.
+        for axis, position in (("x", 0.55), ("y", 0.31)):
+            event = {"type": "abs", "data": {"axis": axis, "value": int(32767 * position)}}
+            self.ask_monitor("input-send-event", {"events": [event]})
+        for down in (True, False):
+            event = {"type": "btn", "data": {"button": "left", "down": down}}
+            self.ask_monitor("input-send-event", {"events": [event]})
+            time.sleep(0.2)
 
     def read_screen(self, label):
         """Save the VM's screen as `label` and return the text on it."""
@@ -163,17 +185,20 @@ class GraphicalMachine(Machine):
         enlarged.unlink()
         return " ".join(text.split())
 
+    def ask_shell(self, verb, value=""):
+        """Read or set whether GNOME shows the overview. Return the status and output."""
+        return self.run(
+            "runuser -u nixos -- env XDG_RUNTIME_DIR=/run/user/$(id -u nixos) busctl --user"
+            f" {verb} org.gnome.Shell /org/gnome/Shell org.gnome.Shell OverviewActive {value}"
+        )
+
     def leave_overview(self):
         """Close the overview, which GNOME opens at login and which shrinks windows.
 
         Return True when it is closed, so that keys reach the installer.
         """
-        shell = (
-            "runuser -u nixos -- env XDG_RUNTIME_DIR=/run/user/$(id -u nixos) busctl --user"
-            " {verb} org.gnome.Shell /org/gnome/Shell org.gnome.Shell OverviewActive {value}"
-        )
         try:
-            status, active = self.run(shell.format(verb="get-property", value=""))
+            status, active = self.ask_shell("get-property")
             if status != 0:
                 return False
             if active == "b false":
@@ -181,7 +206,7 @@ class GraphicalMachine(Machine):
             if self.desktop_ready_at is None:
                 self.desktop_ready_at = time.monotonic() + DESKTOP_START_SECONDS
             if time.monotonic() >= self.desktop_ready_at:
-                self.run(shell.format(verb="set-property", value="b false"))
+                self.ask_shell("set-property", "b false")
         except OSError:
             # A busy guest can answer late. The caller tries again.
             pass
@@ -189,7 +214,8 @@ class GraphicalMachine(Machine):
 
     def search_overview(self):
         """Search from the overview, as a user might. This can start other programs."""
-        self.press("meta_l")
+        # The Super key would close an overview that is already open.
+        self.ask_shell("set-property", "b true")
         time.sleep(3)
         self.press("n")
         time.sleep(SETTLE_SECONDS)
@@ -199,8 +225,8 @@ class GraphicalMachine(Machine):
     def wait_for_text(self, pattern, label, deadline, retry_keys=None, retry_page=None):
         """Wait until the screen shows `pattern`.
 
-        While the screen still shows `retry_page`, press `retry_keys` again,
-        because a button may take a moment to become active.
+        While the screen shows `retry_page`, click the installer and press
+        `retry_keys` again, because the installer may miss a key press.
         """
         text = ""
         while time.monotonic() < deadline:
@@ -211,6 +237,7 @@ class GraphicalMachine(Machine):
                 return
             # In the overview, the same keys would start a search instead.
             if overview_closed and retry_page and retry_page.search(text):
+                self.click_installer()
                 self.press(*retry_keys)
             time.sleep(3)
         raise TestFailure(f"the {label} never appeared. The screen last showed: {text or '(no text)'}")
@@ -238,7 +265,7 @@ def boot_to_installer(options, runtime_dir):
             send_canaries(machine)
             machine.wait_for_text(WELCOME_PAGE, "welcome-page", deadline)
             log(f"the installer window appeared after {time.monotonic() - started:.0f}s")
-            machine.wait_for_text(LOCATION_PAGE, "location-page", deadline, ("alt", "n"), WELCOME_PAGE)
+            machine.wait_for_text(LOCATION_PAGE, "location-page", deadline, ("alt", "n"), CHECKS_FINISHED)
             log("the installer accepted this machine and moved to its next page")
             time.sleep(SETTLE_SECONDS)
             machine.search_overview()

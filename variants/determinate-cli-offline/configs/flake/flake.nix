@@ -4,7 +4,7 @@
   inputs = {
     # Name the release. A bare "nixpkgs" resolves through the flake registry,
     # which follows unstable.
-    nixpkgs.url = "github:nixos/nixpkgs/nixos-26.05";
+    nixpkgs.url = "github:nixos/nixpkgs/nixos-26.11";
 
     # Determinate Nix pinned to major version 3.
     determinate.url = "https://flakehub.com/f/DeterminateSystems/determinate/3";

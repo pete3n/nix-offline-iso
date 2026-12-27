@@ -63,6 +63,7 @@
         texinfo
         shared-mime-info
         desktop-file-utils
+        libcap-text-verifier
         (lib.getBin libxslt)
         (lib.getBin jq)
         jq.dev
@@ -76,5 +77,5 @@
     "flakes"
   ];
 
-  system.stateVersion = "26.05";
+  system.stateVersion = "26.11";
 }
