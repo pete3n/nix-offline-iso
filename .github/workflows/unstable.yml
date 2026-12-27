@@ -1,0 +1,37 @@
+# An early warning for breakage in NixOS unstable. This moves the locks to
+# the newest unstable inside the runner, then repeats the light checks. It
+# commits nothing: main keeps its last tested locks (ADR 0011).
+#
+# GitHub runs schedules only from the default branch, so the release branches
+# may carry this file without effect. A failed run emails the person who last
+# changed the schedule.
+name: unstable
+
+on:
+  schedule:
+    # Mondays, away from the start of the hour, when GitHub delays schedules.
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  newest-unstable:
+    # A fork inherits this schedule, but its owner did not ask for it.
+    if: github.repository == 'pete3n/nix-offline-iso'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: cachix/install-nix-action@v31
+      - id: update
+        run: checks/run update
+      # A later failure needs these commits to reproduce it.
+      - run: git diff -- '*flake.lock'
+      - run: checks/run eval
+      # The harnesses apply our Calamares patches to the newest sources.
+      # They run even when an ISO no longer evaluates.
+      - if: ${{ !cancelled() && steps.update.outcome == 'success' }}
+        run: checks/run harness

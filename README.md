@@ -1,6 +1,7 @@
 # nix-offline-iso
 
 [![checks](https://github.com/pete3n/nix-offline-iso/actions/workflows/checks.yml/badge.svg)](https://github.com/pete3n/nix-offline-iso/actions/workflows/checks.yml)
+[![unstable](https://github.com/pete3n/nix-offline-iso/actions/workflows/unstable.yml/badge.svg)](https://github.com/pete3n/nix-offline-iso/actions/workflows/unstable.yml)
 
 This repo provides [NixOS](https://nixos.org) ISO builders for offline and proxied networks.
 The offline installation ISOs save every dependency in the ISO's store, and 
@@ -189,8 +190,23 @@ compile Determinate Nix from source; run it before building that ISO.
 
 ## Versioning
 
-`main` tracks the current stable NixOS release. Previous versions will be left
-available but unmaintained in version-specific branches (e.g. nixos-26.05).
+| Branch | Follows | Support |
+|---|---|---|
+| `main` | `nixos-unstable` | New features and fixes land here first. |
+| `nixos-26.11` | NixOS 26.11 (stable) | Receives fixes and tested lock updates. |
+| `nixos-26.05` | NixOS 26.05 | Frozen: it receives no more changes. |
+
+A plain clone builds unstable installers. For a stable installer, check out the
+release branch:
+
+```
+git clone --branch nixos-26.11 https://github.com/pete3n/nix-offline-iso
+```
+
+The locks on `main` hold the last unstable commit that passed every local test,
+so they can trail the channel. Each week, the `unstable` workflow evaluates
+`main` against the newest unstable and runs the harnesses. It commits nothing.
+[ADR 0011](docs/adr/0011-main-tracks-unstable.md) explains the branches.
 
 ## License
 

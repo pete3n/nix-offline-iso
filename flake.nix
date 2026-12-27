@@ -7,7 +7,7 @@
   #     --override-input target-determinate-cli-offline path:/your/flake
   # The proxied variantss deliberately have no target input.
   inputs = {
-    nixpkgs.url = "github:nixos/nixpkgs/nixos-26.11";
+    nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
 
     # Determinate Nix for the determinate variants' live installers (their
     # targets get Determinate from their own flake's pin). Pinned to major

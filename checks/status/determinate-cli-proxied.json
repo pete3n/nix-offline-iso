@@ -1,8 +1,8 @@
 {
   "build": {
     "date": "2026-12-27",
-    "nixpkgs": "a70507a5bf7d2cf17e49402ec3da4471a4d2867d",
+    "nixpkgs": "08188e72276848880a783b2a36619fe3766f3173",
     "result": "pass",
-    "sources": "5af6b987042a731d"
+    "sources": "e8f004e3383683a6"
   }
 }
