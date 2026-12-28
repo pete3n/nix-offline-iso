@@ -134,8 +134,9 @@ install, and ADR 0010):
    `/etc/determinate-pin`; a mismatch warns (from-source build) and asks for
    YES. Skipped with a note when there is no lock to read. With `--flake`
    the lock comes from `nix flake metadata` on the ref.
-5. One full evaluation answers two pre-flight questions: disko layout
-   (disko then owns partitioning) and declared substituters (warning above).
+5. One full evaluation answers the pre-flight questions: disko layout (disko
+   then owns partitioning), declared substituters, a Determinate daemon that
+   starts at boot, and a login credential. The last three only warn.
 6. Partitions (disko / `--disk` / you), runs `nixos-generate-config` for
    non-disko targets (preserving the generated `hardware-configuration.nix`,
    with the ESP-umask fix), copies the config to `/etc/nixos`. With
