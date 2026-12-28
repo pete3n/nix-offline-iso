@@ -1,14 +1,14 @@
 {
   "boot": {
-    "date": "2026-12-27",
+    "date": "2026-12-28",
     "nixpkgs": "08188e72276848880a783b2a36619fe3766f3173",
     "result": "pass",
-    "sources": "cd2f014286738be9"
+    "sources": "cccccb3135193245"
   },
   "build": {
-    "date": "2026-12-27",
+    "date": "2026-12-28",
     "nixpkgs": "08188e72276848880a783b2a36619fe3766f3173",
     "result": "pass",
-    "sources": "99273d3a2eb67a71"
+    "sources": "be61f8a4336694e3"
   }
 }

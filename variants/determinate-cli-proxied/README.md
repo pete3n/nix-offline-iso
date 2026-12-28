@@ -42,6 +42,16 @@ nix build .#iso.x86_64-linux
   nix.settings.substituters = [ "http://nix-proxy.lan" ];
   ```
 
+- **Start the Nix daemon at boot in your Config repo.** Determinate's daemon
+  writes `/etc/nix/nix.conf` when it starts, and only that file includes your
+  settings. NixOS starts the daemon on demand, and root does not need it. The
+  first `nixos-rebuild` would then ignore the Cache URL and try
+  `cache.nixos.org`:
+
+  ```nix
+  systemd.services.nix-daemon.wantedBy = [ "multi-user.target" ];
+  ```
+
 - **Declare the telemetry opt-out in your Config repo too.** The installer's
   own environment already sets it (the Sentry/IDS endpoints are unreachable
   on the filtered network — disabling stops the attempts), but nothing is
@@ -124,8 +134,9 @@ install, and ADR 0010):
    `/etc/determinate-pin`; a mismatch warns (from-source build) and asks for
    YES. Skipped with a note when there is no lock to read. With `--flake`
    the lock comes from `nix flake metadata` on the ref.
-5. One full evaluation answers two pre-flight questions: disko layout
-   (disko then owns partitioning) and declared substituters (warning above).
+5. One full evaluation answers the pre-flight questions: disko layout (disko
+   then owns partitioning), declared substituters, a Determinate daemon that
+   starts at boot, and a login credential. The last three only warn.
 6. Partitions (disko / `--disk` / you), runs `nixos-generate-config` for
    non-disko targets (preserving the generated `hardware-configuration.nix`,
    with the ESP-umask fix), copies the config to `/etc/nixos`. With

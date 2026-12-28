@@ -471,6 +471,38 @@ if command -v nix >/dev/null 2>&1; then
 		else
 			ok "flake-ref: credentialed config does not warn about lockout"
 		fi
+
+		# daemon_case NAME WARNS CONFIG
+		# Runs the preflight on a config and checks whether it warns that the
+		# Determinate daemon does not start at boot.
+		daemon_case() {
+			local name="$1" want_warning="$2" config="$3" output warned=no
+			sb="$sandbox/pi-daemon-$pass-$fail"
+			mkurl "$sb"
+			cfg="$sandbox/cfg-daemon-$pass-$fail"
+			mkdir -p "$cfg"
+			echo "{ outputs = _: { nixosConfigurations.nixos = { config = { system.build = { }; $config }; }; }; }" >"$cfg/flake.nix"
+			output="$(pi_run "$sb" --flake "path:$cfg" --root "$sandbox/not-a-mountpoint" 2>&1 || true)"
+			if printf '%s' "$output" | grep -q "does not start its"; then
+				warned=yes
+			fi
+			# A failed evaluation skips the check, so it must not count as "no".
+			if [ "$warned" = "$want_warning" ] \
+				&& ! printf '%s' "$output" | grep -q "could not evaluate"; then
+				ok "$name"
+			else
+				bad "$name"
+				note "warned: $warned; got: $(printf '%s' "$output" | tr '\n' ' ' | head -c 400)"
+			fi
+		}
+		daemon_case "daemon: a Determinate target without the boot setting warns" yes \
+			'determinate.enable = true;'
+		daemon_case "daemon: an empty wantedBy warns" yes \
+			'determinate.enable = true; systemd.services.nix-daemon.wantedBy = [ ];'
+		daemon_case "daemon: a Determinate target with the boot setting does not warn" no \
+			'determinate.enable = true; systemd.services.nix-daemon.wantedBy = [ "multi-user.target" ];'
+		daemon_case "daemon: a target with upstream Nix does not warn" no \
+			'nix.settings.substituters = [ ];'
 	else
 		echo "skip - nix cannot fetch path flakes here: skipping the flake-ref ref cases"
 	fi
