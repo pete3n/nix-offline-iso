@@ -128,7 +128,11 @@ rec {
           ];
           storeContents = [ config.system.build.toplevel ] ++ extraStoreContents;
           inherit includeSystemBuildDependencies;
-          squashfsCompression = "gzip -Xcompression-level 1";
+          # nixpkgs asks mksquashfs for 1 MiB blocks. Small files share blocks,
+          # and the kernel keeps only three of those unpacked, so parallel
+          # copies unpack the same blocks many times. Installs took two to three
+          # times as long. mksquashfs obeys the last -b it receives.
+          squashfsCompression = "gzip -Xcompression-level 1 -b 131072";
         };
       }
     );
