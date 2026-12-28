@@ -36,8 +36,9 @@ nix build .#iso.proxy-x86_64-linux
    ```nix
      # Route Nix through the LAN cache proxy that performed this install.
      # Written by the proxied installer; remove if this machine leaves
-     # the filtered network.
-     nix.settings.substituters = [ "http://nix-proxy.lan" ];
+     # the filtered network. mkForce drops cache.nixos.org and any cache
+     # set elsewhere, so add further caches to this list.
+     nix.settings.substituters = pkgs.lib.mkForce [ "http://nix-proxy.lan" ];
    ```
 
 ## What the Cache proxy must serve

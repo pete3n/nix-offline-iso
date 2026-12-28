@@ -297,6 +297,7 @@ echo ">> Target config: nixosConfigurations.$HOST"
 # reboot cannot reach the proxy.
 is_disko=0
 subs_warned=0
+fallback_warned=0
 daemon_warned=0
 echo ">> Evaluating nixosConfigurations.$HOST (full config evaluation, this"
 echo "   can take minutes, and the first run fetches inputs through the"
@@ -365,10 +366,24 @@ else
 		echo "         cache URL used for this install ($CACHE_URL)."
 		echo "         After reboot, the first nixos-rebuild will not reach the"
 		echo "         cache proxy. Declare it in your config repo, e.g.:"
-		echo "           nix.settings.substituters = [ \"$CACHE_URL\" ];"
+		echo "           nix.settings.substituters = lib.mkForce [ \"$CACHE_URL\" ];"
+		echo "         (Without mkForce, NixOS also keeps cache.nixos.org.)"
 		echo "         (Also check the alias-vs-IP case: declaring the .lan name"
 		echo "         while installing via IP means the name must resolve on"
 		echo "         the installed machine.)"
+	# NixOS appends the public cache to a plain list, which is easy to miss.
+	# The pattern needs the whole URL, because a proxy may carry this name in
+	# its path.
+	elif printf '%s' "$eval_json" | grep -qE '"https?://cache\.nixos\.org/?"' \
+		&& ! printf '%s' "$CACHE_URL" | grep -qE '^https?://cache\.nixos\.org/?$'; then
+		fallback_warned=1
+		echo "WARNING: the target's declared substituters still include"
+		echo "         cache.nixos.org beside the cache URL. NixOS adds it to a"
+		echo "         plain list. The installed system would contact it for"
+		echo "         every path that the cache proxy lacks. To use only the"
+		echo "         proxy, force the list in your config repo:"
+		echo "           nix.settings.substituters = lib.mkForce [ \"$CACHE_URL\" ];"
+		echo "         (Ignore this if you want cache.nixos.org as a fallback.)"
 	fi
 	if printf '%s' "$eval_json" | grep -qF '"daemonOk":false'; then
 		daemon_warned=1
@@ -556,6 +571,11 @@ if [ "$subs_warned" -eq 1 ]; then
 	echo "REMINDER: the installed system's declared substituters do not include"
 	echo "          $CACHE_URL — fix your config repo before the first rebuild,"
 	echo "          or it will not reach the cache proxy."
+fi
+if [ "$fallback_warned" -eq 1 ]; then
+	echo "REMINDER: the installed system also uses cache.nixos.org. To use only"
+	echo "          the cache proxy, add the setting from the warning above to"
+	echo "          your config repo."
 fi
 if [ "$daemon_warned" -eq 1 ]; then
 	echo "REMINDER: the installed system does not start the Nix daemon at boot."
