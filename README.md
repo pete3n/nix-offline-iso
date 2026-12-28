@@ -170,8 +170,10 @@ without arguments to list the commands. GitHub runs `format`, `lint`, `eval` and
 `checks/run build`, `checks/run install` and `checks/run boot` locally before a
 release. The last two need KVM and test each ISO in an isolated VM:
 
-- `install` covers the offline CLI ISOs. It installs the ISO, boots the result
-  and rebuilds it offline.
+- `install` covers the CLI ISOs. It installs the ISO, boots the result and
+  rebuilds it. An offline ISO's VM reaches nothing. The proxied ISO's VM reaches
+  only a stand-in cache proxy, which passes requests on to `cache.nixos.org`,
+  logs them, and keeps its downloads in `~/.cache/nix-offline-iso`.
 - `boot` covers the graphical ISOs. It reads the VM's screen and waits for the
   installer window, which is the Proxy screen on the proxied ISO. On the offline
   ISOs it also moves past the welcome page and searches from GNOME's overview.
@@ -184,7 +186,7 @@ Every harness in `tools/` runs quickly without building an ISO:
 `test-overlay.sh` / `test-proxy-screen.sh` (proxy URL config test), 
 `test-proxied-install.sh`, `test-flake-subdir.sh` (what the bake copies to
 `/iso/nix-cfg` for default and `?dir=` targets), `test-vm-traffic.sh` (the VM
-test's network check). `test-drv-identity.sh` (needs
+test's network check), `test-cache-proxy.sh` (the VM test's stand-in proxy). `test-drv-identity.sh` (needs
 network) dry-runs the `determinate-cli-offline` build and fails if it would
 compile Determinate Nix from source; run it before building that ISO. 
 
