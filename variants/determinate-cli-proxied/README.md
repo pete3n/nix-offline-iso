@@ -42,6 +42,16 @@ nix build .#iso.x86_64-linux
   nix.settings.substituters = [ "http://nix-proxy.lan" ];
   ```
 
+- **Start the Nix daemon at boot in your Config repo.** Determinate's daemon
+  writes `/etc/nix/nix.conf` when it starts, and only that file includes your
+  settings. NixOS starts the daemon on demand, and root does not need it. The
+  first `nixos-rebuild` would then ignore the Cache URL and try
+  `cache.nixos.org`:
+
+  ```nix
+  systemd.services.nix-daemon.wantedBy = [ "multi-user.target" ];
+  ```
+
 - **Declare the telemetry opt-out in your Config repo too.** The installer's
   own environment already sets it (the Sentry/IDS endpoints are unreachable
   on the filtered network — disabling stops the attempts), but nothing is
