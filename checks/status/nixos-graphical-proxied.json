@@ -3,12 +3,12 @@
     "date": "2026-12-28",
     "nixpkgs": "a70507a5bf7d2cf17e49402ec3da4471a4d2867d",
     "result": "pass",
-    "sources": "707190baa60028a3"
+    "sources": "67109d669cb0ca8a"
   },
   "build": {
     "date": "2026-12-28",
     "nixpkgs": "a70507a5bf7d2cf17e49402ec3da4471a4d2867d",
     "result": "pass",
-    "sources": "4039c7c54e525a35"
+    "sources": "8a1f6e8e2274c022"
   }
 }
