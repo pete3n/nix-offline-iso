@@ -52,11 +52,12 @@ all_variants=(
 	nixos-graphical-proxied
 )
 offline_flake_variants=(determinate-cli-offline nixos-cli-offline nixos-graphical-offline)
-# The VM tests do not install the graphical variants yet.
+# The VM tests do not install the offline graphical variants yet.
 # shellcheck disable=SC2034
 installable_variants=(
 	nixos-cli-offline nixos-cli-offline-channels
 	determinate-cli-offline determinate-cli-proxied
+	nixos-graphical-proxied
 )
 # shellcheck disable=SC2034
 graphical_variants=(nixos-graphical-offline nixos-graphical-offline-channels nixos-graphical-proxied)
@@ -252,9 +253,10 @@ vm_test() {
 			continue
 		fi
 		variant_script="$script"
-		if [ "$script" = vm_install.py ] && [[ $variant == *-proxied ]]; then
-			variant_script=vm_proxied.py
-		fi
+		case "$script $variant" in
+			"vm_install.py nixos-graphical-proxied") variant_script=vm_graphical_install.py ;;
+			"vm_install.py "*-proxied) variant_script=vm_proxied.py ;;
+		esac
 		rm -f "result-vm-$variant/phases.json"
 		nix_ shell --inputs-from . nixpkgs#python3 nixpkgs#qemu_kvm nixpkgs#openssh \
 			nixpkgs#imagemagick nixpkgs#tesseract --command \

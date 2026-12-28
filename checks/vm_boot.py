@@ -58,8 +58,8 @@ DESKTOP_START_SECONDS = 15
 class GraphicalMachine(Machine):
     """A VM with a guest agent, a keyboard and a readable screen."""
 
-    def __init__(self, options, runtime_dir):
-        super().__init__("live-desktop", options, runtime_dir, LIVE_PASSWORD, options.iso)
+    def __init__(self, options, runtime_dir, name="live-desktop", password=LIVE_PASSWORD, from_iso=True):
+        super().__init__(name, options, runtime_dir, password, options.iso if from_iso else None)
         self.agent_path = f"{runtime_dir}/agent.sock"
         self.desktop_ready_at = None
         self.command += [
@@ -150,21 +150,26 @@ class GraphicalMachine(Machine):
         """Press a key combination on the VM's keyboard."""
         self.ask_monitor("send-key", {"keys": [{"type": "qcode", "data": key} for key in keys]})
 
+    def click(self, across, down):
+        """Click a point, given as fractions of the screen's width and height."""
+        # QEMU maps the whole screen to 0-32767 on both axes.
+        for axis, position in (("x", across), ("y", down)):
+            event = {"type": "abs", "data": {"axis": axis, "value": int(32767 * position)}}
+            self.ask_monitor("input-send-event", {"events": [event]})
+        for pressed in (True, False):
+            event = {"type": "btn", "data": {"button": "left", "down": pressed}}
+            self.ask_monitor("input-send-event", {"events": [event]})
+            time.sleep(0.2)
+
     def click_installer(self):
         """Click the installer's title text, which reacts to no click.
 
         On NixOS 26.11, GNOME opens the installer behind the login overview and then
         gives it no keyboard input until the user clicks inside its window.
         """
-        # QEMU maps the whole screen to 0-32767 on both axes. GNOME centers the
-        # window, so this point is right of its sidebar at any resolution.
-        for axis, position in (("x", 0.55), ("y", 0.31)):
-            event = {"type": "abs", "data": {"axis": axis, "value": int(32767 * position)}}
-            self.ask_monitor("input-send-event", {"events": [event]})
-        for down in (True, False):
-            event = {"type": "btn", "data": {"button": "left", "down": down}}
-            self.ask_monitor("input-send-event", {"events": [event]})
-            time.sleep(0.2)
+        # GNOME centers the window, so this point is right of its sidebar at any
+        # resolution.
+        self.click(0.55, 0.31)
 
     def read_screen(self, label):
         """Save the VM's screen as `label` and return the text on it."""
