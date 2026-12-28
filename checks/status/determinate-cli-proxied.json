@@ -1,8 +1,20 @@
 {
+  "boot": {
+    "date": "2026-12-28",
+    "nixpkgs": "08188e72276848880a783b2a36619fe3766f3173",
+    "result": "pass",
+    "sources": "752f998c8f2b60f4"
+  },
   "build": {
-    "date": "2026-12-27",
+    "date": "2026-12-28",
     "nixpkgs": "08188e72276848880a783b2a36619fe3766f3173",
     "result": "pass",
     "sources": "0a7dceaeb10615d0"
+  },
+  "install": {
+    "date": "2026-12-28",
+    "nixpkgs": "08188e72276848880a783b2a36619fe3766f3173",
+    "result": "pass",
+    "sources": "752f998c8f2b60f4"
   }
 }
