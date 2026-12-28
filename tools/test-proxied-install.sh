@@ -472,18 +472,18 @@ if command -v nix >/dev/null 2>&1; then
 			ok "flake-ref: credentialed config does not warn about lockout"
 		fi
 
-		# daemon_case NAME WARNS CONFIG
-		# Runs the preflight on a config and checks whether it warns that the
-		# Determinate daemon does not start at boot.
-		daemon_case() {
-			local name="$1" want_warning="$2" config="$3" output warned=no
-			sb="$sandbox/pi-daemon-$pass-$fail"
+		# warning_case NAME WARNS PHRASE CONFIG
+		# Runs the preflight on a config and checks whether it prints the
+		# warning that contains PHRASE.
+		warning_case() {
+			local name="$1" want_warning="$2" phrase="$3" config="$4" output warned=no
+			sb="$sandbox/pi-warning-$pass-$fail"
 			mkurl "$sb"
-			cfg="$sandbox/cfg-daemon-$pass-$fail"
+			cfg="$sandbox/cfg-warning-$pass-$fail"
 			mkdir -p "$cfg"
 			echo "{ outputs = _: { nixosConfigurations.nixos = { config = { system.build = { }; $config }; }; }; }" >"$cfg/flake.nix"
 			output="$(pi_run "$sb" --flake "path:$cfg" --root "$sandbox/not-a-mountpoint" 2>&1 || true)"
-			if printf '%s' "$output" | grep -q "does not start its"; then
+			if printf '%s' "$output" | grep -qF "$phrase"; then
 				warned=yes
 			fi
 			# A failed evaluation skips the check, so it must not count as "no".
@@ -495,6 +495,12 @@ if command -v nix >/dev/null 2>&1; then
 				note "warned: $warned; got: $(printf '%s' "$output" | tr '\n' ' ' | head -c 400)"
 			fi
 		}
+		daemon_case() {
+			warning_case "$1" "$2" "does not start its" "$3"
+		}
+		fallback_case() {
+			warning_case "$1" "$2" "still include" "nix.settings.substituters = [ $3 ];"
+		}
 		daemon_case "daemon: a Determinate target without the boot setting warns" yes \
 			'determinate.enable = true;'
 		daemon_case "daemon: an empty wantedBy warns" yes \
@@ -503,6 +509,14 @@ if command -v nix >/dev/null 2>&1; then
 			'determinate.enable = true; systemd.services.nix-daemon.wantedBy = [ "multi-user.target" ];'
 		daemon_case "daemon: a target with upstream Nix does not warn" no \
 			'nix.settings.substituters = [ ];'
+		fallback_case "fallback: cache.nixos.org beside the proxy warns" yes \
+			"\"$mock_url\" \"https://cache.nixos.org/\""
+		fallback_case "fallback: the proxy alone does not warn" no "\"$mock_url\""
+		fallback_case "fallback: a proxy path that names cache.nixos.org does not warn" no \
+			"\"$mock_url\" \"http://nix-proxy.lan/cache.nixos.org\""
+		# The other warning covers this config, and its advice fixes both.
+		fallback_case "fallback: a missing proxy gives only the other warning" no \
+			'"https://cache.nixos.org/"'
 	else
 		echo "skip - nix cannot fetch path flakes here: skipping the flake-ref ref cases"
 	fi

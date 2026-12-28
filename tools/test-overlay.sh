@@ -149,7 +149,8 @@ def write_url(content):
 # Case 1: Proxied install — plain host URL.
 write_url("http://nix-proxy.lan\n")
 cfg, warnings = run_block()
-assert 'nix.settings.substituters = [ "http://nix-proxy.lan" ];' in cfg, cfg
+# Without mkForce, NixOS appends cache.nixos.org to the list.
+assert 'nix.settings.substituters = pkgs.lib.mkForce [ "http://nix-proxy.lan" ];' in cfg, cfg
 
 # Validate the persisted settings the way the target itself will: the
 # pkgs.formats.nixConf checkPhase runs `nix config show` with only the
@@ -168,7 +169,7 @@ if shutil.which("nix"):
         if not stripped.startswith("nix.settings."):
             continue
         key, _, value = stripped[len("nix.settings."):].partition(" = ")
-        value = value.rstrip(";").strip()
+        value = value.rstrip(";").strip().removeprefix("pkgs.lib.mkForce ")
         if value.startswith("["):
             value = " ".join(
                 part.strip().strip('"') for part in value.strip("[]").split()
