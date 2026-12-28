@@ -297,6 +297,7 @@ echo ">> Target config: nixosConfigurations.$HOST"
 # reboot cannot reach the proxy.
 is_disko=0
 subs_warned=0
+daemon_warned=0
 echo ">> Evaluating nixosConfigurations.$HOST (full config evaluation, this"
 echo "   can take minutes, and the first run fetches inputs through the"
 echo "   cache proxy; no output is normal)..."
@@ -310,6 +311,14 @@ eval_json="$(nix eval --json "${lock_flags[@]}" \
       else
         [ ];
     subs = cfg.nix.settings.substituters or [ ];
+    # Determinate writes /etc/nix/nix.conf when its daemon starts, and only
+    # that file includes the declared settings. NixOS starts the daemon on
+    # demand, and root does not need it, so the first rebuild would ignore
+    # the cache URL.
+    daemonOk =
+      !(cfg.determinate.enable or false)
+      || (cfg.systemd.services.nix-daemon.wantedBy or [ ]) != [ ]
+      || (cfg.systemd.services.nix-daemon.requiredBy or [ ]) != [ ];
     # nixos-install runs --no-root-passwd on purpose (credentials are
     # declared, never typed at install) — so a config in which no user
     # carries any credential produces a perfect, unloggable system.
@@ -360,6 +369,14 @@ else
 		echo "         (Also check the alias-vs-IP case: declaring the .lan name"
 		echo "         while installing via IP means the name must resolve on"
 		echo "         the installed machine.)"
+	fi
+	if printf '%s' "$eval_json" | grep -qF '"daemonOk":false'; then
+		daemon_warned=1
+		echo "WARNING: the target runs Determinate Nix but does not start its"
+		echo "         daemon at boot. Nix reads your declared settings only after"
+		echo "         the daemon has run once, so the first nixos-rebuild would"
+		echo "         ignore the cache proxy. Declare it in your config repo:"
+		echo "           systemd.services.nix-daemon.wantedBy = [ \"multi-user.target\" ];"
 	fi
 fi
 
@@ -539,6 +556,11 @@ if [ "$subs_warned" -eq 1 ]; then
 	echo "REMINDER: the installed system's declared substituters do not include"
 	echo "          $CACHE_URL — fix your config repo before the first rebuild,"
 	echo "          or it will not reach the cache proxy."
+fi
+if [ "$daemon_warned" -eq 1 ]; then
+	echo "REMINDER: the installed system does not start the Nix daemon at boot."
+	echo "          Before the first rebuild, run: systemctl start nix-daemon"
+	echo "          and add the setting from the warning above to your config repo."
 fi
 if [ -n "$FLAKE_REF" ]; then
 	echo ">> Flake-ref install: this system keeps no /etc/nixos checkout."
