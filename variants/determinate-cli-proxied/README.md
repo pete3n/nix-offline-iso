@@ -36,10 +36,12 @@ nix build .#iso.x86_64-linux
    your `nixosConfigurations.<name>` isn't `nixos`, `--config DIR` if you
    cloned somewhere other than `/tmp/nix-cfg`.
 
-- **Declare the Cache URL as the target's substituter**, e.g.
+- **Declare the Cache URL as the target's only substituter.** NixOS appends
+  `cache.nixos.org` to a plain list, and the installed system would then still
+  try it. `mkForce` leaves only the caches that you list here:
 
   ```nix
-  nix.settings.substituters = [ "http://nix-proxy.lan" ];
+  nix.settings.substituters = lib.mkForce [ "http://nix-proxy.lan" ];
   ```
 
 - **Start the Nix daemon at boot in your Config repo.** Determinate's daemon
@@ -135,8 +137,9 @@ install, and ADR 0010):
    YES. Skipped with a note when there is no lock to read. With `--flake`
    the lock comes from `nix flake metadata` on the ref.
 5. One full evaluation answers the pre-flight questions: disko layout (disko
-   then owns partitioning), declared substituters, a Determinate daemon that
-   starts at boot, and a login credential. The last three only warn.
+   then owns partitioning), declared substituters (the Cache URL, without
+   `cache.nixos.org` beside it), a Determinate daemon that starts at boot, and
+   a login credential. The last three only warn.
 6. Partitions (disko / `--disk` / you), runs `nixos-generate-config` for
    non-disko targets (preserving the generated `hardware-configuration.nix`,
    with the ESP-umask fix), copies the config to `/etc/nixos`. With

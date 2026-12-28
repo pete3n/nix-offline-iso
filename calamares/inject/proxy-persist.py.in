@@ -10,6 +10,10 @@
     # nix.conf with warnings promoted to errors — a flakes-gated setting
     # (e.g. flake-registry) fails the whole install. The live installer's
     # nix.conf (proxy-screen.py) is different: flakes are enabled there.
+    #
+    # NixOS appends cache.nixos.org to a plain substituters list, and the
+    # target would then still look for it. mkForce leaves only the proxy. The
+    # generated config takes no `lib` argument, so reach it through pkgs.
     _proxy_url_file = "/run/nix-cache-url"
     _proxy_url = None
     try:
@@ -31,8 +35,9 @@
         cfg += (
             "  # Route Nix through the LAN cache proxy that performed this install.\n"
             "  # Written by the proxied installer; remove if this machine leaves\n"
-            "  # the filtered network.\n"
-            '  nix.settings.substituters = [ "' + _proxy_url + '" ];\n'
+            "  # the filtered network. mkForce drops cache.nixos.org and any cache\n"
+            "  # set elsewhere, so add further caches to this list.\n"
+            '  nix.settings.substituters = pkgs.lib.mkForce [ "' + _proxy_url + '" ];\n'
             "\n"
         )
     # --- end proxied-iso persist ---
