@@ -96,6 +96,7 @@ run_suite "offline-install-args" "$script_dir/test-offline-install-args.sh"
 run_suite "proxy-screen" "$script_dir/test-proxy-screen.sh"
 run_suite "proxied-install" "$script_dir/test-proxied-install.sh"
 run_suite "vm-traffic" "$script_dir/test-vm-traffic.sh"
+run_suite "cache-proxy" "$script_dir/test-cache-proxy.sh"
 
 if [ -n "$calamares_src" ]; then
 	run_suite "overlay" "$script_dir/test-overlay.sh" "$calamares_src"

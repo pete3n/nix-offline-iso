@@ -23,7 +23,9 @@
 #   checks/run build [variant...]  build ISOs, linked as result-iso-<variant>
 #   checks/run install [variant...]
 #                                  install each built ISO in an isolated VM,
-#                                  boot the installed system, and rebuild it
+#                                  boot the installed system, and rebuild it.
+#                                  A proxied ISO reaches only a cache proxy,
+#                                  which keeps its downloads in ~/.cache
 #   checks/run boot [variant...]   boot each built graphical ISO in an isolated
 #                                  VM and wait for its installer window
 #
@@ -50,9 +52,12 @@ all_variants=(
 	nixos-graphical-proxied
 )
 offline_flake_variants=(determinate-cli-offline nixos-cli-offline nixos-graphical-offline)
-# The VM tests do not install the other variants yet.
+# The VM tests do not install the graphical variants yet.
 # shellcheck disable=SC2034
-installable_variants=(nixos-cli-offline nixos-cli-offline-channels determinate-cli-offline)
+installable_variants=(
+	nixos-cli-offline nixos-cli-offline-channels
+	determinate-cli-offline determinate-cli-proxied
+)
 # shellcheck disable=SC2034
 graphical_variants=(nixos-graphical-offline nixos-graphical-offline-channels nixos-graphical-proxied)
 
@@ -234,7 +239,7 @@ build() {
 
 # Runs one VM test script on each selected ISO and records its phases.
 vm_test() {
-	local script="$1" allowed_variants="$2" selected variant iso firmware failed=()
+	local script="$1" allowed_variants="$2" selected variant iso firmware variant_script failed=()
 	shift 2
 	selected="$(select_variants "$allowed_variants" "$@")" || exit 1
 	firmware="$(nix_ build --no-link --print-out-paths --inputs-from . nixpkgs#OVMF.fd)" \
@@ -246,10 +251,14 @@ vm_test() {
 			failed+=("$variant")
 			continue
 		fi
+		variant_script="$script"
+		if [ "$script" = vm_install.py ] && [[ $variant == *-proxied ]]; then
+			variant_script=vm_proxied.py
+		fi
 		rm -f "result-vm-$variant/phases.json"
 		nix_ shell --inputs-from . nixpkgs#python3 nixpkgs#qemu_kvm nixpkgs#openssh \
 			nixpkgs#imagemagick nixpkgs#tesseract --command \
-			python3 -B "$checks_dir/$script" \
+			python3 -B "$checks_dir/$variant_script" \
 			--variant "$variant" --iso "$iso" --firmware "$firmware/FV" \
 			--output "result-vm-$variant" \
 			|| failed+=("$variant")
