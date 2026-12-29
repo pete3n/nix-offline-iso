@@ -112,8 +112,8 @@ The channels ISOs come in the same two forms (`-channels` and `-channels-slim`).
 
 The installer copies the ISO's build inputs to the target, because an offline
 machine cannot fetch them later. From a full ISO this takes tens of gigabytes of
-disk space. If the disk is too small, the installer warns you and leaves them
-out; the system still works. To skip the
+disk space. If they do not fit, the installer warns you and copies only what a
+configuration change needs (about 1 GB). That system cannot compile packages. To skip the
 copy, use the slim ISO.
 
 The link `/nix/var/nix/gcroots/offline-build-inputs` protects them from garbage

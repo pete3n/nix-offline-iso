@@ -20,6 +20,7 @@ if [ "${#variants[@]}" -eq 0 ]; then
 	variants=(
 		nixos-cli-offline nixos-cli-offline-channels
 		nixos-graphical-offline nixos-graphical-offline-channels
+		determinate-cli-offline
 	)
 fi
 
@@ -97,6 +98,15 @@ for variant in "${variants[@]}"; do
 		cp -rL "$probe/config" "$config"
 		chmod -R u+w "$config"
 		hardware_configuration "$filesystem" "$extra_lines" >"$config/hardware-configuration.nix"
+		# disko owns the disk layout, and an install that uses it scans no
+		# hardware. Remove it, as an operator who partitions by hand would.
+		if [ -e "$config/disko.nix" ]; then
+			sed -i -e '/^ *disko\.nixosModules\.disko$/d' -e '/^ *\.\/disko\.nix$/d' "$config/flake.nix"
+			if grep -qE 'nixosModules\.disko|\./disko\.nix' "$config/flake.nix"; then
+				echo "FAIL: could not remove disko from $variant's flake.nix" >&2
+				exit 1
+			fi
+		fi
 		log="$work/$variant-$case_name.log"
 		# No remote builder and no substituter: either could supply a path that
 		# the ISO lacks.
