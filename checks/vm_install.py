@@ -43,7 +43,16 @@ CANARY_ATTEMPTS = {
 # These example targets declare a disko layout, which rejects --disk.
 DISKO_VARIANTS = {"determinate-cli-offline"}
 
+# These ISOs carry the target's compilers and sources, unless they are slim.
+COMPILING_VARIANTS = {
+    "nixos-cli-offline",
+    "nixos-cli-offline-channels",
+    "nixos-graphical-offline",
+    "nixos-graphical-offline-channels",
+}
+
 BOOT_TIMEOUT = 300
+COMPILE_TIMEOUT = 1800
 INSTALL_TIMEOUT = 5400
 REBUILD_TIMEOUT = 1200
 SHUTDOWN_TIMEOUT = 180
@@ -352,6 +361,26 @@ def send_canaries(machine):
     )
 
 
+def compile_offline(machine, options, config_dir):
+    """Compile a changed package from source, as an operator might."""
+    if options.slim or options.variant not in COMPILING_VARIANTS:
+        return
+    log("compiling a changed package offline")
+    # The new variable gives the package a new store path, so Nix cannot reuse
+    # the copy on the ISO.
+    changed = 'vim.overrideAttrs { offlineIsoTest = "changed"; }'
+    if options.variant.endswith("-channels"):
+        packages = f"(import <nixpkgs/nixos> {{ configuration = {config_dir}/configuration.nix; }}).pkgs"
+        command = f"nix-build --no-out-link --expr '{packages}.{changed}'"
+    else:
+        packages = f'(builtins.getFlake "path:{config_dir}").nixosConfigurations.nixos.pkgs'
+        command = (
+            f"nix build --offline --impure --no-link --print-out-paths --print-build-logs --expr '{packages}.{changed}'"
+        )
+    machine.must(f"NIX_CONFIG='substituters =' {command}", COMPILE_TIMEOUT, log_name="compile.log")
+    log("compiled it from source")
+
+
 def install_from_iso(options, runtime_dir):
     log(f"booting the ISO: {options.iso.name}")
     with Machine("live-installer", options, runtime_dir, LIVE_PASSWORD, options.iso) as machine:
@@ -361,6 +390,7 @@ def install_from_iso(options, runtime_dir):
         machine.ssh("systemctl is-system-running --wait", BOOT_TIMEOUT)
         finish_phase(options, "boot", "install")
         send_canaries(machine)
+        compile_offline(machine, options, "/tmp/nix-cfg")
         command = "offline-install"
         if options.variant not in DISKO_VARIANTS:
             command += " --disk /dev/vda"
@@ -394,7 +424,11 @@ def check_installed_system(options, runtime_dir):
         log("logged in to the installed system; no unit failed")
 
         options.phases["rebuild"] = "fail"
+        # An offline machine cannot fetch again what a cleanup deletes.
+        log("collecting garbage before the rebuild")
+        machine.must("nix-collect-garbage", REBUILD_TIMEOUT, log_name="collect-garbage.log")
         rebuild_offline(machine, options.variant.endswith("-channels"))
+        compile_offline(machine, options, "/etc/nixos")
         finish_phase(options, "rebuild")
         machine.power_off()
     # The installed system may sync time or use a binary cache, so only report.
@@ -431,7 +465,8 @@ def parse_options():
     parser.add_argument("--accel", choices=["kvm", "tcg"], default="kvm")
     parser.add_argument("--memory", type=int, default=8192, help="MiB")
     parser.add_argument("--cpus", type=int, default=4)
-    parser.add_argument("--disk-size", default="60G")
+    parser.add_argument("--disk-size", default="120G")
+    parser.add_argument("--slim", action="store_true", help="the ISO cannot compile packages")
     options = parser.parse_args()
     options.output = options.output.resolve()
     options.iso = options.iso.resolve()
