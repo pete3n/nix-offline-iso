@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Install the proxied graphical ISO as a user would, by mouse and keyboard.
+"""Install a graphical ISO as a user would, by mouse and keyboard.
 
-The VM's only way out is a cache proxy, which cache_proxy.py stands in for. The
-test enters the proxy's URL in the Proxy screen, goes through each page of the
-installer, and boots the result. It then logs in at the console, turns on SSH
-and rebuilds, and adds a package with a second rebuild.
+An offline ISO's VM reaches nothing. The test goes through each page of the
+installer, then tests the result as vm_install.py does.
 
-It chooses "No desktop", which keeps the download small. The proxied parts of
-the installer do not depend on that choice.
+The proxied ISO's VM reaches only a cache proxy, which cache_proxy.py stands in
+for. The test enters the proxy's URL in the Proxy screen, goes through each page
+of the installer, and boots the result. It then logs in at the console, turns on
+SSH and rebuilds, and adds a package with a second rebuild. It chooses "No
+desktop", which keeps the download small. The proxied parts of the installer do
+not depend on that choice.
 
 The test reads the VM's screen to find what to click, and saves an image of
 each page. Run it through `checks/run install`, which supplies the tools.
@@ -24,12 +26,14 @@ import sys
 import tempfile
 import time
 
+import vm_install
 from vm_boot import (
     CHECKS_FINISHED,
     LOCATION_PAGE,
     PROXY_SCREEN,
     WELCOME_PAGE,
     GraphicalMachine,
+    send_canaries,
 )
 from vm_install import (
     BOOT_TIMEOUT,
@@ -38,9 +42,11 @@ from vm_install import (
     SHUTDOWN_TIMEOUT,
     TestFailure,
     finish_phase,
+    isolate_network,
     log,
     outside_attempts,
     prepare,
+    report_traffic,
     require_healthy,
 )
 from vm_proxied import PROXY_URL, check_traffic, report_requests, running_proxy
@@ -240,18 +246,22 @@ def choose_no_desktop(machine):
     machine.expect(NO_DESKTOP_CHOSEN, "no-desktop")
 
 
-def go_through_pages(machine):
+def go_through_pages(machine, offline):
     deadline = time.monotonic() + 2 * PAGE_TIMEOUT
     machine.wait_for_text(WELCOME_PAGE, "welcome-page", deadline)
     machine.wait_for_text(LOCATION_PAGE, "location-page", deadline, ("alt", "n"), CHECKS_FINISHED)
     log("reached the location-page")
     machine.next_page(LOCATION_PAGE, KEYBOARD_PAGE, "keyboard-page")
-    machine.next_page(KEYBOARD_PAGE, USERS_PAGE, "users-page")
-    fill_users_page(machine)
-    machine.next_page(USERS_PAGE, DESKTOP_PAGE, "desktop-page")
-    choose_no_desktop(machine)
-    machine.next_page(NO_DESKTOP_CHOSEN, UNFREE_PAGE, "unfree-page")
-    machine.next_page(UNFREE_PAGE, PARTITION_PAGE, "partition-page")
+    if offline:
+        # The baked configuration replaces the pages in between.
+        machine.next_page(KEYBOARD_PAGE, PARTITION_PAGE, "partition-page")
+    else:
+        machine.next_page(KEYBOARD_PAGE, USERS_PAGE, "users-page")
+        fill_users_page(machine)
+        machine.next_page(USERS_PAGE, DESKTOP_PAGE, "desktop-page")
+        choose_no_desktop(machine)
+        machine.next_page(NO_DESKTOP_CHOSEN, UNFREE_PAGE, "unfree-page")
+        machine.next_page(UNFREE_PAGE, PARTITION_PAGE, "partition-page")
     machine.click_text("Erase disk")
     machine.next_page(PARTITION_PAGE, SUMMARY_PAGE, "summary-page")
 
@@ -282,15 +292,21 @@ def save_installer_log(machine):
         log(f"could not save the installer's log: {failure}")
 
 
-def install_from_desktop(options, runtime_dir):
+def install_from_desktop(options, runtime_dir, offline):
     log(f"booting the ISO: {options.iso.name}")
+    options.phases["install"] = "fail"
     with InstallerMachine(options, runtime_dir) as machine:
         deadline = time.monotonic() + DESKTOP_TIMEOUT
         machine.wait_for_agent(deadline)
-        machine.wait_for_text(PROXY_SCREEN, "proxy-screen", deadline)
+        if offline:
+            send_canaries(machine)
+            machine.wait_for_text(WELCOME_PAGE, "welcome-page", deadline)
+        else:
+            machine.wait_for_text(PROXY_SCREEN, "proxy-screen", deadline)
         try:
-            pass_proxy_screen(machine)
-            go_through_pages(machine)
+            if not offline:
+                pass_proxy_screen(machine)
+            go_through_pages(machine, offline)
             log("installing (takes several minutes)")
             wait_for_install(machine)
         finally:
@@ -304,7 +320,10 @@ def install_from_desktop(options, runtime_dir):
             machine.process.wait(timeout=SHUTDOWN_TIMEOUT)
         except subprocess.TimeoutExpired:
             raise TestFailure("the live system did not power off") from None
-    # The live desktop is the stock one, which looks for the internet by itself.
+    if offline:
+        report_traffic(machine.capture, "live desktop", enforce=True)
+        return
+    # The proxied ISO's live desktop is the stock one, which looks for the internet by itself.
     for attempt, count in sorted(outside_attempts(machine.capture).items()):
         log(f"live desktop traffic, outside attempt: {attempt} ({count}x)")
 
@@ -345,7 +364,7 @@ def wait_for_rebuilt_ssh(machine):
     raise TestFailure("the first rebuild did not turn on SSH; see installed-system-console.png")
 
 
-def check_installed_system(options, runtime_dir):
+def check_proxied_system(options, runtime_dir):
     log("booting the installed system from its disk")
     with InstallerMachine(options, runtime_dir, "installed-system", PASSWORD, from_iso=False) as machine:
         machine.wait_for_monitor()
@@ -376,6 +395,24 @@ def check_installed_system(options, runtime_dir):
     check_traffic(machine.capture, "installed system")
 
 
+def test_offline(options, runtime_dir):
+    isolate_network()
+    prepare(options, runtime_dir)
+    install_from_desktop(options, runtime_dir, offline=True)
+    vm_install.check_installed_system(options, runtime_dir)
+
+
+def test_proxied(options, runtime_dir):
+    inputs_dir = options.proxy_store / "inputs"
+    inputs_dir.mkdir(parents=True, exist_ok=True)
+    with running_proxy(options, inputs_dir):
+        prepare(options, runtime_dir)
+        install_from_desktop(options, runtime_dir, offline=False)
+        check_proxied_system(options, runtime_dir)
+        report_requests(options.output / "proxy-requests.log")
+        finish_phase(options, "install")
+
+
 def parse_options():
     cache_home = pathlib.Path(os.environ.get("XDG_CACHE_HOME") or pathlib.Path.home() / ".cache")
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -397,8 +434,8 @@ def parse_options():
     options = parser.parse_args()
     options.output = options.output.resolve()
     options.iso = options.iso.resolve()
-    # vm_boot.py records whether the ISO boots.
-    options.phases = {"install": "fail"}
+    # Stays empty until a VM starts. vm_boot.py records whether the ISO boots.
+    options.phases = {}
     return options
 
 
@@ -412,18 +449,15 @@ def main():
     for pattern in ("*.log", "*.png", "*.tsv"):
         for old_result in options.output.glob(pattern):
             old_result.unlink()
-    inputs_dir = options.proxy_store / "inputs"
-    inputs_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="vm-", dir="/tmp") as runtime_dir:
         try:
-            with running_proxy(options, inputs_dir):
-                prepare(options, runtime_dir)
-                try:
-                    install_from_desktop(options, runtime_dir)
-                    check_installed_system(options, runtime_dir)
-                    report_requests(options.output / "proxy-requests.log")
-                    finish_phase(options, "install")
-                finally:
+            try:
+                if "-offline" in options.variant:
+                    test_offline(options, runtime_dir)
+                else:
+                    test_proxied(options, runtime_dir)
+            finally:
+                if options.phases:
                     (options.output / "phases.json").write_text(json.dumps(options.phases))
         except (TestFailure, OSError, subprocess.CalledProcessError) as failure:
             print(f"FAIL {options.variant}: {failure}\nLogs: {options.output}", file=sys.stderr)

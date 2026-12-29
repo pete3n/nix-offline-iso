@@ -169,9 +169,8 @@ without arguments to list the commands. GitHub runs `format`, `lint`, `eval` and
 `checks/run build`, `checks/run install` and `checks/run boot` locally before a
 release. The last two need KVM and test each ISO in an isolated VM:
 
-- `install` covers the CLI ISOs and `nixos-graphical-proxied`, whose installer it
-  drives by mouse and keyboard. It installs the ISO, boots the result and
-  rebuilds it. An offline ISO's VM reaches nothing. The proxied ISO's VM reaches
+- `install` covers every ISO. It drives the graphical installers by mouse and
+  keyboard. It installs the ISO, boots the result and rebuilds it. An offline ISO's VM reaches nothing. The proxied ISO's VM reaches
   only a stand-in cache proxy, which passes requests on to `cache.nixos.org`,
   logs them, and keeps its downloads in `~/.cache/nix-offline-iso`.
 - `boot` covers the graphical ISOs. It reads the VM's screen and waits for the

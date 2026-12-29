@@ -52,7 +52,7 @@ def fingerprint(variant, check):
         # Its test installs the offline ISO's example target through a proxy.
         paths += ["checks/vm_proxied.py", "checks/cache_proxy.py", "checks/lock_sources.nix"]
         paths.append("variants/determinate-cli-offline/configs/flake")
-    if check == "install" and variant == "nixos-graphical-proxied":
+    if check in ("install", "rebuild") and "-graphical-" in variant:
         paths += ["checks/vm_graphical_install.py", "checks/vm_boot.py", "checks/vm_proxied.py"]
         paths.append("checks/cache_proxy.py")
     listing = subprocess.run(
