@@ -235,7 +235,7 @@ for variant, expected in {
     offline_machine.ssh.return_value = (0, "")
     offline_machine.must.return_value = "/etc/zoneinfo/America/Chicago"
     offline_machine.capture = "unused"
-    options = types.SimpleNamespace(variant=variant, phases={"install": "fail"})
+    options = types.SimpleNamespace(variant=variant, slim=False, phases={"install": "fail"})
     with (
         unittest.mock.patch.object(vm_install, "Machine", offline_class),
         unittest.mock.patch.object(vm_install, "report_traffic", autospec=True),
@@ -243,6 +243,9 @@ for variant, expected in {
         vm_install.check_installed_system(options, "unused")
     commands = [call.args[0] for call in offline_machine.must.call_args_list]
     rebuild = next(command for command in commands if "nixos-rebuild" in command)
+    collect = commands.index("nix-collect-garbage")
+    check(f"collects garbage before {variant} rebuilds", collect < commands.index(rebuild), True)
+    check(f"compiles on {variant}", any("offlineIsoTest" in command for command in commands), True)
     check(f"rebuilds {variant} offline", rebuild, f"NIX_CONFIG='substituters =' {expected}")
     check(f"records both results for {variant}", options.phases, {"install": "pass", "rebuild": "pass"})
 
