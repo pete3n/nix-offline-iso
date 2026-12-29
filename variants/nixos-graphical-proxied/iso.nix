@@ -2,7 +2,7 @@
 # upstream Nix, modified so the install works on networks whose only route
 # to the internet is a filtering LAN cache appliance. Keeps the full online
 # install flow — nothing is baked beyond the stock image. The Proxy screen
-# (a pre-Calamares dialog, ADR 0002) collects the Cache URL, probes it, and
+# (a pre-Calamares dialog) collects the Cache URL, probes it, and
 # persists it into the generated configuration.nix.
 # Ported from the nixos-26.05-graphical-proxy branch's flake.
 {
@@ -12,7 +12,7 @@
 }:
 let
   # Prefilled into the Proxy screen's Cache URL field. A Builder prefill
-  # (ADR 0009) replaces the tracked default when the ISO is built through
+  # replaces the tracked default when the ISO is built through
   # tools/build-iso.sh with ISO_CACHE_URL set — the prefill only; the
   # screen's Reachability probe still gates.
   cacheUrlDefault =
@@ -78,7 +78,7 @@ let
         # geoip.kde.org and cache.nixos.org directly — both unreachable
         # behind the Cache proxy — and it runs at startup, before any
         # screen could collect the Cache URL. The Proxy screen's
-        # Reachability probe replaces it (docs/adr/0002).
+        # Reachability probe replaces it.
         cp ${../../calamares/welcome-proxied.conf} $out/etc/calamares/modules/welcome.conf
 
         # 2. Drop the locale page's GeoIP lookup: geoip.kde.org is also
@@ -131,7 +131,7 @@ let
             "flakes"
           ];
 
-          # Builder prefill provenance (ADR 0009). The Proxy screen gets
+          # Builder prefill provenance. The Proxy screen gets
           # its prefill substituted at build time — nothing reads this
           # file here; it exists so `cat /etc/installer-prefills` answers
           # "which fleet flavor is this stick?" on every proxied product.

@@ -1,7 +1,7 @@
 # determinate-cli-proxied: minimal console installer, Determinate Nix,
 # for networks whose only route to the internet is a filtering LAN cache
 # appliance. The ISO is thin — no target configuration, no baked closure,
-# no URLs (ADR 0003): the Flake target is cloned from a LAN Config repo at
+# no URLs: the Flake target is cloned from a LAN Config repo at
 # install time and every fetch rides the Cache proxy.
 # Ported from the nixos-26.05-cli-determinate-proxy branch's flake.
 {
@@ -12,7 +12,7 @@
 }:
 let
   # The ISO's `determinate` lock identity, exposed on the live env for the
-  # Pin match check (see docs/proxied/CONTEXT.md): a Config repo pinning
+  # Pin match check: a Config repo pinning
   # this narHash installs Determinate's nix straight from the installer's
   # store. The narHash is the identity — tarball lock nodes carry no git
   # rev, and the URL may legitimately differ (e.g. appliance-routed) while
@@ -51,9 +51,8 @@ let
     };
 
   # Step 4 of the Proxied install: gate on the Reachability probe and
-  # declare the Cache URL as the live env's substituter (see
-  # docs/proxied/CONTEXT.md: Proxy setup). proxied-install refuses to run
-  # before it.
+  # declare the Cache URL as the live env's substituter.
+  # proxied-install refuses to run before it.
   proxySetup =
     pkgs:
     pkgs.writeShellApplication {
@@ -118,7 +117,7 @@ let
       networking.wireless.enable = lib.mkForce false;
       networking.networkmanager.enable = true;
 
-      # Builder prefill (ADR 0009): an ISO built through tools/build-iso.sh
+      # Builder prefill: an ISO built through tools/build-iso.sh
       # may carry the builder's own Cache URL; proxy-setup reads this file
       # for its prompt prefill — and only the prefill, the Reachability
       # probe still gates. Absent on a default build. `cat` it on a live
@@ -139,7 +138,7 @@ let
         	1. Partition, format and mount your target at /mnt
         		- For help with manual partitioning commands run: partition-help
         		- Or skip this step: --disk auto-partitions a basic Linux layout
-        		 (EFI, swap, root), and a disko config partitions itself at install
+        		 (EFI and root, no swap), and a disko config partitions itself at install
 
         	2. Clone your configuration:  git clone <your-repo-url> /tmp/nix-cfg
 
