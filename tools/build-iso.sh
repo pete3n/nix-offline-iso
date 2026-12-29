@@ -35,6 +35,9 @@ Products (installer-iso-<variant> in flake.nix):
   determinate-cli-proxied
   nixos-graphical-proxied
 
+Each nixos-*-offline product also has a much smaller -slim ISO, such as
+nixos-cli-offline-slim. It cannot compile a changed package offline.
+
 Reads the gitignored .env at the repo root (see .env.example); without one
 this is a plain, pure \`nix build\` of the tracked defaults.
 EOF

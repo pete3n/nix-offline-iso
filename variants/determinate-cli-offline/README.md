@@ -69,11 +69,9 @@ entry for `nixpkgs` to a FlakeHub tarball, which `flake-registry = ""` does not
 cover, so the installer also forces `nix.registry = {}` (empty) (see 
 [Determinate Nix](#determinate-nix)).
 
-Unlike the `nixos-*-offline` variants, this ISO does **not** bake the
-target's build/derivation closure: Determinate's build graph contains outputs
-no binary cache publishes, so baking it would make the ISO unbuildable. That
-means nothing can be rebuilt at install time, so commit the target's real
-hardware: a disko layout plus a `hardware-configuration.nix` that matches the
+Unlike the `nixos-*-offline` variants, this ISO does **not** carry what a
+rebuild for other hardware needs. Nothing can be rebuilt at install time, so
+commit the target's real hardware: a disko layout plus a `hardware-configuration.nix` that matches the
 machine. With disko, `offline-install` skips `nixos-generate-config`, the
 offline evaluation reproduces exactly what was baked, and the install just
 copies it. A target whose hardware config diverges at install time cannot
@@ -184,8 +182,8 @@ Offline flake installs require several workarounds (see
    named `nixos`, or the sole entry if there is only one.
 
 3. **Bake the inputs** into the closure. The ISO store carries the target
-   system's built closure and the source tree of every flake input (but not
-   its derivation closure; see [How it works](#how-it-works)).
+   system's built closure and the source tree of every flake input (but
+   not what a rebuild needs; see [How it works](#how-it-works)).
 
 You **must** commit a git-tracked `configs/flake/flake.lock` (generate it with
 `nix flake lock ./configs/flake`); the builder reads it to learn which input

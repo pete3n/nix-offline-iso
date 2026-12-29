@@ -68,6 +68,8 @@
       # ISO images: nix build .#installer-iso-<variant>
       # The nixos-*-offline variants also ship the channels-target shape as
       # installer-iso-<variant>-channels.
+      # Their -slim ISOs leave out the compilers and sources. They install the same
+      # systems, but cannot compile a changed package offline.
       packages = shared.forAllSystems (
         system:
         let
@@ -75,9 +77,14 @@
         in
         {
           installer-iso-nixos-cli-offline = variants.nixos-cli-offline.isos.flake;
+          installer-iso-nixos-cli-offline-slim = variants.nixos-cli-offline.isos.flake-slim;
           installer-iso-nixos-cli-offline-channels = variants.nixos-cli-offline.isos.channels;
+          installer-iso-nixos-cli-offline-channels-slim = variants.nixos-cli-offline.isos.channels-slim;
           installer-iso-nixos-graphical-offline = variants.nixos-graphical-offline.isos.flake;
+          installer-iso-nixos-graphical-offline-slim = variants.nixos-graphical-offline.isos.flake-slim;
           installer-iso-nixos-graphical-offline-channels = variants.nixos-graphical-offline.isos.channels;
+          installer-iso-nixos-graphical-offline-channels-slim =
+            variants.nixos-graphical-offline.isos.channels-slim;
           installer-iso-determinate-cli-offline = variants.determinate-cli-offline.isos.flake;
           installer-iso-determinate-cli-proxied = variants.determinate-cli-proxied.isos.proxied;
           installer-iso-nixos-graphical-proxied = variants.nixos-graphical-proxied.isos.proxied;
