@@ -393,18 +393,15 @@ def check_installed_system(options, runtime_dir):
         finish_phase(options, "install")
         log("logged in to the installed system; no unit failed")
 
-        if options.variant.endswith("-channels"):
-            log("SKIP offline rebuild: the test does not cover channels targets yet")
-        else:
-            options.phases["rebuild"] = "fail"
-            rebuild_offline(machine)
-            finish_phase(options, "rebuild")
+        options.phases["rebuild"] = "fail"
+        rebuild_offline(machine, options.variant.endswith("-channels"))
+        finish_phase(options, "rebuild")
         machine.power_off()
     # The installed system may sync time or use a binary cache, so only report.
     report_traffic(machine.capture, "installed system", enforce=False)
 
 
-def rebuild_offline(machine):
+def rebuild_offline(machine, from_channel):
     log("changing the time zone and rebuilding offline")
     machine.must(
         "sed -i 's|America/New_York|America/Chicago|' /etc/nixos/configuration.nix"
@@ -412,8 +409,9 @@ def rebuild_offline(machine):
     )
     # Without a substituter, the rebuild can use only what the install left on
     # disk, and it does not wait for an unreachable cache to time out.
+    source = "" if from_channel else " --flake /etc/nixos#nixos"
     machine.must(
-        "NIX_CONFIG='substituters =' nixos-rebuild switch --flake /etc/nixos#nixos",
+        f"NIX_CONFIG='substituters =' nixos-rebuild switch{source}",
         REBUILD_TIMEOUT,
         log_name="rebuild.log",
     )

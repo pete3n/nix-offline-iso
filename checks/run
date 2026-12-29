@@ -52,13 +52,6 @@ all_variants=(
 	nixos-graphical-proxied
 )
 offline_flake_variants=(determinate-cli-offline nixos-cli-offline nixos-graphical-offline)
-# The VM tests do not install the offline graphical variants yet.
-# shellcheck disable=SC2034
-installable_variants=(
-	nixos-cli-offline nixos-cli-offline-channels
-	determinate-cli-offline determinate-cli-proxied
-	nixos-graphical-proxied
-)
 # shellcheck disable=SC2034
 graphical_variants=(nixos-graphical-offline nixos-graphical-offline-channels nixos-graphical-proxied)
 
@@ -254,7 +247,7 @@ vm_test() {
 		fi
 		variant_script="$script"
 		case "$script $variant" in
-			"vm_install.py nixos-graphical-proxied") variant_script=vm_graphical_install.py ;;
+			"vm_install.py nixos-graphical-"*) variant_script=vm_graphical_install.py ;;
 			"vm_install.py "*-proxied) variant_script=vm_proxied.py ;;
 		esac
 		rm -f "result-vm-$variant/phases.json"
@@ -274,7 +267,7 @@ vm_test() {
 }
 
 install() {
-	vm_test vm_install.py installable_variants "$@"
+	vm_test vm_install.py all_variants "$@"
 }
 
 boot() {

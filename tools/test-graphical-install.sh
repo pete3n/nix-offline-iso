@@ -89,7 +89,10 @@ class Installer(install.InstallerMachine):
         ("finished", "All done. NixOS has been installed on your computer."),
     ]
 
-    def __init__(self, output, ignored_shortcut=None, outcome=None):
+    def __init__(self, output, ignored_shortcut=None, outcome=None, offline=False):
+        if offline:
+            removed = ("proxy", "users", "desktop", "unfree")
+            self.pages = [page for page in self.pages if page[0] not in removed]
         self.output = output
         self.name = "simulated"
         self.page = 0
@@ -98,6 +101,7 @@ class Installer(install.InstallerMachine):
         self.focus = None
         self.same_password = False
         self.clicked = []
+        self.found = None
         self.extra = ""
         self.ignored_shortcut = ignored_shortcut
         self.outcome = outcome
@@ -179,16 +183,18 @@ class Installer(install.InstallerMachine):
             self.extra = "A minimal system without a graphical user interface"
 
 
-def walk(**behaviour):
+def walk(offline=False, **behaviour):
     with tempfile.TemporaryDirectory() as folder:
-        machine = Installer(pathlib.Path(folder), **behaviour)
-        install.pass_proxy_screen(machine)
-        install.go_through_pages(machine)
+        machine = Installer(pathlib.Path(folder), offline=offline, **behaviour)
+        if not offline:
+            install.pass_proxy_screen(machine)
+        install.go_through_pages(machine, offline)
         install.wait_for_install(machine)
         return machine
 
 
 check("reaches the end of the installer", walk().current(), "finished")
+check("reaches the end of an offline installer", walk(offline=True).current(), "finished")
 machine = walk(ignored_shortcut="unfree")
 check("uses the mouse when a page ignores the shortcut", ("unfree", "Next") in machine.clicked, True)
 for description, behaviour in {
@@ -215,8 +221,30 @@ with (
     unittest.mock.patch.object(install, "check_traffic", autospec=True),
     unittest.mock.patch.object(install, "require_healthy", autospec=True),
 ):
-    install.check_installed_system(types.SimpleNamespace(), "unused")
+    install.check_proxied_system(types.SimpleNamespace(), "unused")
 print("ok: the installed-system steps call the machine correctly")
+
+vm_install = install.vm_install
+for variant, expected in {
+    "nixos-graphical-offline": "nixos-rebuild switch --flake /etc/nixos#nixos",
+    "nixos-graphical-offline-channels": "nixos-rebuild switch",
+}.items():
+    offline_class = unittest.mock.create_autospec(vm_install.Machine)
+    offline_machine = offline_class.return_value
+    offline_machine.__enter__.return_value = offline_machine
+    offline_machine.ssh.return_value = (0, "")
+    offline_machine.must.return_value = "/etc/zoneinfo/America/Chicago"
+    offline_machine.capture = "unused"
+    options = types.SimpleNamespace(variant=variant, phases={"install": "fail"})
+    with (
+        unittest.mock.patch.object(vm_install, "Machine", offline_class),
+        unittest.mock.patch.object(vm_install, "report_traffic", autospec=True),
+    ):
+        vm_install.check_installed_system(options, "unused")
+    commands = [call.args[0] for call in offline_machine.must.call_args_list]
+    rebuild = next(command for command in commands if "nixos-rebuild" in command)
+    check(f"rebuilds {variant} offline", rebuild, f"NIX_CONFIG='substituters =' {expected}")
+    check(f"records both results for {variant}", options.phases, {"install": "pass", "rebuild": "pass"})
 
 first_calls = [call[0] for call in machine.method_calls]
 check("waits for QEMU before it reads the screen", first_calls[0], "wait_for_monitor")
