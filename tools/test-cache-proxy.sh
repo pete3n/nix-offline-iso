@@ -192,6 +192,7 @@ with tempfile.TemporaryDirectory() as work_name:
     machine.must.side_effect = lambda command, *_arguments, **_options: (
         "/etc/zoneinfo/America/Chicago" if "localtime" in command else ""
     )
+    (work / "install.log").write_text("no complaint")
     options = types.SimpleNamespace(iso=work / "test.iso", output=work, phases={})
     with (
         unittest.mock.patch.object(vm_proxied, "Machine", machine_class),

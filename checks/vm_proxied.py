@@ -233,6 +233,12 @@ def install_through_proxy(options, runtime_dir, config_dir):
             # machine can install.
             machine.ssh("df -h /nix/.rw-store; free -m; nix path-info --all | wc -l", 60, log_name="live-space.log")
         log(f"installed in {time.monotonic() - started:.0f}s")
+        # The configuration follows the README, so the pre-flight checks must
+        # accept it. They have to evaluate it first.
+        install_log = (options.output / "install.log").read_text(errors="replace")
+        for complaint in ("WARNING:", "could not evaluate the config"):
+            if complaint in install_log:
+                raise TestFailure(f"the pre-flight checks rejected a correct configuration: {complaint}")
         machine.power_off()
     check_traffic(machine.capture, "live installer")
 
