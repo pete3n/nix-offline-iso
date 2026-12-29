@@ -45,6 +45,7 @@ DISKO_VARIANTS = {"determinate-cli-offline"}
 
 # These ISOs carry the target's compilers and sources, unless they are slim.
 COMPILING_VARIANTS = {
+    "determinate-cli-offline",
     "nixos-cli-offline",
     "nixos-cli-offline-channels",
     "nixos-graphical-offline",
