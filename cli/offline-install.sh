@@ -106,6 +106,12 @@ if [ "$(id -u)" -ne 0 ]; then
 	exit 1
 fi
 
+# Partition names follow the kernel's device name, so resolve links such as
+# /dev/disk/by-id/... first.
+if [ -n "$DISK" ]; then
+	DISK="$(readlink -f "$DISK")"
+fi
+
 # The flake's directory within a configuration source: the source itself,
 # or SUBDIR of it when the ISO carries a whole source tree (.flake-dir).
 # A .flake-dir whose SUBDIR has no flake.nix is ignored: it is a dotfile, so
@@ -198,14 +204,24 @@ disko_devices=""
 if [ "$NO_DISKO" -eq 0 ] && [ -e "$(flake_path "$src")/flake.nix" ]; then
 	echo ">> Evaluating nixosConfigurations.$HOST (full config evaluation --"
 	echo "   this can take a few minutes on live media; no output is normal)..."
-	disko_probe="$(nix eval --offline --raw \
-		"$(flake_ref "$src")#nixosConfigurations.$HOST.config" \
+	eval_errors="$(mktemp)"
+	if ! disko_probe="$(nix eval --offline --raw \
+		"$(flake_ref "$src")#nixosConfigurations.\"$HOST\".config" \
 		--apply 'config:
       if config.system.build ? diskoScript then
         builtins.concatStringsSep " "
           (map (disk: disk.device) (builtins.attrValues config.disko.devices.disk))
       else "@no-disko@"' \
-		2>/dev/null || echo "@no-disko@")"
+		2>"$eval_errors")"; then
+		# The build would fail on the same error, but only after the disk is erased.
+		echo "ERROR: nixosConfigurations.$HOST in $src does not evaluate:" >&2
+		sed 's/^/  /' "$eval_errors" >&2
+		echo "No disk was changed. Fix the configuration, or name another one with" >&2
+		echo "--host, then re-run." >&2
+		rm -f "$eval_errors"
+		exit 1
+	fi
+	rm -f "$eval_errors"
 	if [ "$disko_probe" != "@no-disko@" ]; then
 		is_disko=1
 		disko_devices="$disko_probe"
@@ -254,7 +270,7 @@ if [ "$is_disko" -eq 1 ]; then
 	echo ">> Resolving the disko script (re-evaluates the config; takes a few"
 	echo "   minutes, then partitioning starts)..."
 	disko_script="$(nix build --offline --no-link --print-out-paths \
-		"$(flake_ref "$src")#nixosConfigurations.$HOST.config.system.build.diskoScript")"
+		"$(flake_ref "$src")#nixosConfigurations.\"$HOST\".config.system.build.diskoScript")"
 	"$disko_script"
 	# disko mounts at its declared rootMountPoint (default /mnt).
 	ROOT=/mnt
@@ -355,7 +371,7 @@ if [ -e "$(flake_path "$ROOT/etc/nixos")/flake.nix" ]; then
 	echo ">> Flake install: building nixosConfigurations.$HOST in the live store"
 	# Build and install exactly the toplevel the committed config declares.
 	top="$(nix build --offline --no-link --print-out-paths \
-		"$(flake_ref "$ROOT/etc/nixos")#nixosConfigurations.$HOST.config.system.build.toplevel")"
+		"$(flake_ref "$ROOT/etc/nixos")#nixosConfigurations.\"$HOST\".config.system.build.toplevel")"
 else
 	echo ">> Channels install: building the system in the live store"
 	top="$(nix-build --no-out-link \
