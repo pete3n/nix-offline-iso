@@ -92,11 +92,13 @@ rec {
     };
 
   # Channels installs build from <nixpkgs>. NixOS points that name at the flake
-  # registry, which offlineNixModule empties, so name the baked source instead.
+  # registry, which offlineNixModule empties, so name the live system's channel
+  # instead. The installers copy that channel to the target, where rebuilds
+  # look for it. Building from the same copy keeps the first rebuild small.
   offlineChannelsModule =
     { lib, ... }:
     {
-      nix.nixPath = lib.mkForce [ "nixpkgs=${nixpkgs}" ];
+      nix.nixPath = lib.mkForce [ "nixpkgs=/nix/var/nix/profiles/per-user/root/channels/nixos" ];
     };
 
   # Shared ISO image module. `cfgDir` is copied to /iso/nix-cfg; the

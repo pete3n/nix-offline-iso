@@ -62,7 +62,6 @@ let
         extraStoreContents = [
           channelsToplevel
           channelsToplevel.drvPath
-          nixpkgs.outPath
         ];
       })
     ];

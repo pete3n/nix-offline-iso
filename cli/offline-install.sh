@@ -339,7 +339,10 @@ fi
 
 # Building here (not via `nixos-install --flake`/chroot) keeps the build in the
 # store that actually has the inputs; `--system` then just copies the closure.
+install_flags=()
 if [ -e "$(flake_path "$ROOT/etc/nixos")/flake.nix" ]; then
+	# A flake-managed system has no use for a root channel.
+	install_flags+=(--no-channel-copy)
 	echo ">> Flake install: building nixosConfigurations.$HOST in the live store"
 	# Build and install exactly the toplevel the committed config declares.
 	top="$(nix build --offline --no-link --print-out-paths \
@@ -351,8 +354,9 @@ else
 		-I "nixos-config=$ROOT/etc/nixos/configuration.nix")"
 fi
 
-# A flake-managed system has no use for a root channel, so skip it entirely.
-nixos-install --system "$top" --root "$ROOT" --no-root-passwd --no-channel-copy
+# For a channels install, this also copies the live system's channel. Without
+# it, the installed system finds no <nixpkgs> and cannot rebuild.
+nixos-install --system "$top" --root "$ROOT" --no-root-passwd "${install_flags[@]}"
 
 # Seed the target store with the flake's input source trees so the installed
 # system can re-evaluate its own flake offline.
