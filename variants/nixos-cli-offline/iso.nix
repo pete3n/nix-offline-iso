@@ -1,12 +1,10 @@
 # nixos-cli-offline: minimal console installer, upstream Nix, zero network
 # attempts at install time. Supports both target shapes: the flake target
-# (path-pinned lock bake) and the channels target (configuration.nix whose
-# build deps bake via an explicit derivation-closure walk).
+# (path-pinned lock bake) and the channels target (a plain configuration.nix).
 # Ported from the nixos-26.05-cli branch's flake; the flake-target bake and
 # the installer script are the determinate line's newer copies (ADR 0008
-# precedence rule) — the old extendModules/includeBuildDependencies bake is
-# replaced by the offline-rebuild-deps anchoring contract (ADR 0001), which
-# this variant's example configs already declare.
+# precedence rule). Offline rebuilds after the install rely on the
+# offline-rebuild-deps file (ADR 0001) in this variant's example configs.
 {
   nixpkgs,
   targetFlake,
@@ -21,7 +19,7 @@ let
 
   installerModule = shared.mkOfflineCliInstallerModule { };
 
-  flakeInstaller = nixpkgs.lib.nixosSystem {
+  slimFlakeInstaller = nixpkgs.lib.nixosSystem {
     inherit system;
     modules = [
       shared.offlineNixModule
@@ -29,20 +27,16 @@ let
       shared.baseCliInstaller
       (shared.mkIsoModule {
         cfgDir = bake.flakeCfgDir;
-        inherit (bake) extraStoreContents;
+        inherit (bake) extraStoreContents buildInputs;
       })
     ];
   };
 
-  # Channels installer. The target is built separately and its closure +
-  # derivation closure are baked into the ISO store so the install can
-  # rebuild the hardware-config diff offline.
+  # Channels installer. The target is built separately, and the ISO carries it
+  # with what an install needs to rebuild it for the scanned hardware.
   channelsTarget = nixpkgs.lib.nixosSystem {
     inherit system;
-    modules = [
-      ./configs/channels/configuration.nix
-      { system.includeBuildDependencies = true; }
-    ];
+    modules = [ ./configs/channels/configuration.nix ];
   };
   channelsToplevel = shared.requireTargetSystem {
     inherit system;
@@ -50,7 +44,7 @@ let
     targetConfig = channelsTarget;
   } channelsTarget.config.system.build.toplevel;
 
-  channelsInstaller = nixpkgs.lib.nixosSystem {
+  slimChannelsInstaller = nixpkgs.lib.nixosSystem {
     inherit system;
     modules = [
       shared.offlineNixModule
@@ -59,17 +53,23 @@ let
       shared.baseCliInstaller
       (shared.mkIsoModule {
         cfgDir = ./configs/channels;
-        extraStoreContents = [
-          channelsToplevel
-          channelsToplevel.drvPath
-        ];
+        extraStoreContents = [ channelsToplevel ];
+        buildInputs = shared.mkHardwareChangeInputs channelsTarget;
       })
     ];
   };
+
+  flakeInstaller = shared.withBuildGraph bake.targetToplevel slimFlakeInstaller;
+  channelsInstaller = shared.withBuildGraph channelsToplevel slimChannelsInstaller;
+
+  configs = {
+    flake = flakeInstaller;
+    flake-slim = slimFlakeInstaller;
+    channels = channelsInstaller;
+    channels-slim = slimChannelsInstaller;
+  };
 in
 {
-  configs.flake = flakeInstaller;
-  configs.channels = channelsInstaller;
-  isos.flake = flakeInstaller.config.system.build.isoImage;
-  isos.channels = channelsInstaller.config.system.build.isoImage;
+  inherit configs;
+  isos = builtins.mapAttrs (_shape: installer: installer.config.system.build.isoImage) configs;
 }

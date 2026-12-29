@@ -1,9 +1,8 @@
 # nixos-graphical-offline: stock Calamares (GNOME) installer, upstream Nix,
 # zero network attempts at install time. Supports the flake target (baked
 # path-pinned lock; Calamares' nixos module is injected with config-copy.py
-# to install the pre-built system) and the channels target (merged into the
-# installer system so isoImage.includeSystemBuildDependencies carries its
-# build deps). Ported from the nixos-26.05-graphical branch's flake; the
+# to install the pre-built system) and the channels target (a plain
+# configuration.nix). Ported from the nixos-26.05-graphical branch's flake; the
 # flake-target bake is the determinate line's newer copy (ADR 0008).
 {
   nixpkgs,
@@ -43,6 +42,15 @@ let
         grep -q -- '"--system", offline_system_path' "$main" \
         	|| { echo "ERROR: nixos-install anchor missing in main.py"; exit 1; }
 
+        # Leave the build inputs on the target, once nixos-install succeeded.
+        awk 'FNR==NR { block = block $0 ORS; next }
+        		 /^    libcalamares.job.setprogress\(INSTALL_PROGRESS_END\)$/ && !done { printf "%s", block; done = 1 }
+        		 { print }' \
+        	${../../calamares/inject/keep-build-inputs.py.in} "$main" > "$main.new"
+        grep -q "offline-iso: keep the build inputs" "$main.new" \
+        	|| { echo "ERROR: INSTALL_PROGRESS_END anchor missing in main.py"; exit 1; }
+        mv "$main.new" "$main"
+
         # 5. Strip the Calamares pages/jobs whose choices the
         # user-provided configuration overrides.
         settings=$out/etc/calamares/settings.conf
@@ -73,8 +81,6 @@ let
 
   # GNOME asks geoclue for a location at login, and geoclue looks up an online
   # service. The offline contract is zero network attempts, so never start it.
-  # The package stays: the channels ISO carries only the packages that this
-  # system uses, and an offline install of a GNOME target needs geoclue.
   noLocationLookup =
     { lib, ... }:
     {
@@ -96,7 +102,7 @@ let
     variantName = "nixos-graphical-offline";
   };
 
-  flakeInstaller = nixpkgs.lib.nixosSystem {
+  slimFlakeInstaller = nixpkgs.lib.nixosSystem {
     inherit system;
     modules = [
       { nixpkgs.overlays = [ calamaresOverlay ]; }
@@ -109,15 +115,24 @@ let
         # Bake the path-pinned copy (not the raw target) so the installed
         # flake resolves nixpkgs from the store offline.
         cfgDir = bake.flakeCfgDir;
-        inherit (bake) extraStoreContents;
+        inherit (bake) extraStoreContents buildInputs;
       })
     ];
   };
 
-  # Channels installer. The target configuration.nix is merged into the
-  # installer system itself so `system.build.toplevel` contains the target's
-  # full closure, and includeSystemBuildDependencies carries its build deps.
-  channelsInstaller = nixpkgs.lib.nixosSystem {
+  # Channels installer. The target is built separately, and the ISO carries it
+  # with what an install needs to rebuild it for the scanned hardware.
+  channelsTarget = nixpkgs.lib.nixosSystem {
+    inherit system;
+    modules = [ ./configs/channels/configuration.nix ];
+  };
+  channelsToplevel = shared.requireTargetSystem {
+    inherit system;
+    variantName = "nixos-graphical-offline";
+    targetConfig = channelsTarget;
+  } channelsTarget.config.system.build.toplevel;
+
+  slimChannelsInstaller = nixpkgs.lib.nixosSystem {
     inherit system;
     modules = [
       { nixpkgs.overlays = [ calamaresOverlay ]; }
@@ -127,31 +142,25 @@ let
       noLocationLookup
       localSearchOnly
       shared.baseGraphicalInstaller
-      ./configs/channels/configuration.nix
-      (
-        { lib, ... }:
-        {
-          users.users.root.initialHashedPassword = lib.mkForce null;
-        }
-      )
       (shared.mkIsoModule {
         cfgDir = ./configs/channels;
-        # The merged installer+target system's build closure is the only
-        # mechanism that carries the channels target's build deps.
-        includeSystemBuildDependencies = true;
+        extraStoreContents = [ channelsToplevel ];
+        buildInputs = shared.mkHardwareChangeInputs channelsTarget;
       })
     ];
   };
+
+  flakeInstaller = shared.withBuildGraph bake.targetToplevel slimFlakeInstaller;
+  channelsInstaller = shared.withBuildGraph channelsToplevel slimChannelsInstaller;
+
+  configs = {
+    flake = flakeInstaller;
+    flake-slim = slimFlakeInstaller;
+    channels = channelsInstaller;
+    channels-slim = slimChannelsInstaller;
+  };
 in
 {
-  configs.flake = flakeInstaller;
-  configs.channels = channelsInstaller;
-  isos.flake = flakeInstaller.config.system.build.isoImage;
-  # The target configuration is part of this installer, so its architecture
-  # also decides which machines can boot the ISO.
-  isos.channels = shared.requireTargetSystem {
-    inherit system;
-    variantName = "nixos-graphical-offline";
-    targetConfig = channelsInstaller;
-  } channelsInstaller.config.system.build.isoImage;
+  inherit configs;
+  isos = builtins.mapAttrs (_shape: installer: installer.config.system.build.isoImage) configs;
 }

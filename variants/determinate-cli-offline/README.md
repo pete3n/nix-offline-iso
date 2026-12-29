@@ -19,11 +19,9 @@ while keeping the install fully offline.
 1. [Install Nix](https://nixos.org/download) with flakes enabled on an online
    build host with plenty of free disk (see below).
 2. Put your system config in `configs/flake/`. Keep the provided
-   `hardware-configuration.nix` template. It is needed to build the ISO closure
-   and is overwritten by the real hardware scan at install time. If there are
-   significant differences between the target hardware and the
-   `hardware-configuration.nix` template, then you may need to replace the template
-   config with the generated one so that the ISO includes necessary dependencies.
+   `hardware-configuration.nix` template. It is needed to build the ISO closure.
+   An install with disko uses it as it is, so its kernel modules must match your
+   machine. An install without disko replaces it with a scan of the machine.
    Your config imports `determinate.nixosModules.default` (see the example
    `configs/flake/flake.nix`) so the installed system runs Determinate Nix.
 3. The `nixosConfigurations.<name>` attribute must match the installer hostname
@@ -33,8 +31,11 @@ while keeping the install fully offline.
    re-lock the builder (`nix flake lock`). Build:
 
 ```
-nix build .#iso.flake-x86_64-linux
+nix build .#installer-iso-determinate-cli-offline
 ```
+
+   This compiles Determinate Nix, so it takes longer than a download, and the
+   builder must reach GitHub. See [Full and slim ISOs](#full-and-slim-isos).
 
 5. Write the ISO to disk with `dd` or an equivalent tool.
 6. Boot the target, and follow the instructions from the console.
@@ -69,22 +70,44 @@ entry for `nixpkgs` to a FlakeHub tarball, which `flake-registry = ""` does not
 cover, so the installer also forces `nix.registry = {}` (empty) (see 
 [Determinate Nix](#determinate-nix)).
 
-Unlike the `nixos-*-offline` variants, this ISO does **not** bake the
-target's build/derivation closure: Determinate's build graph contains outputs
-no binary cache publishes, so baking it would make the ISO unbuildable. That
-means nothing can be rebuilt at install time, so commit the target's real
-hardware: a disko layout plus a `hardware-configuration.nix` that matches the
-machine. With disko, `offline-install` skips `nixos-generate-config`, the
-offline evaluation reproduces exactly what was baked, and the install just
-copies it. A target whose hardware config diverges at install time cannot
-rebuild offline from the ISO alone.
+With disko, `offline-install` skips `nixos-generate-config`, so an unedited
+configuration reproduces exactly what the ISO carries, and the install just
+copies it. The ISO also carries what a rebuild for other hardware needs, so you
+can edit `/tmp/nix-cfg` or partition by hand (`--no-disko`). It covers the same
+hardware as [`nixos-cli-offline`](../nixos-cli-offline/README.md#supported-hardware).
 
-Rebuilding the **installed** system offline later (changing an address, SSH
-settings, the firewall) is the target's own job: its configuration must keep
-the build tools those changes run in its own closure, for example by
-referencing them from a file under `/etc`. The example config does this with
-`/etc/nixos/offline-rebuild-deps`, and `tools/test-offline-rebuild.sh` checks
-it.
+## Full and slim ISOs
+
+- `installer-iso-determinate-cli-offline` also carries the compilers, sources and
+  build tools behind every package in the target, Determinate Nix included. You
+  can change such a package and compile it with no network, both during the
+  install and later on the installed system. **Use this ISO for real systems.**
+  The example's ISO is about 26 GB.
+- `installer-iso-determinate-cli-offline-slim` leaves those out and is much
+  smaller, about 2 GB. It installs the same system, but it cannot compile a
+  changed package.
+
+No binary cache publishes Determinate Nix's debug symbols, so building the full
+ISO compiles Determinate Nix. One of its dependencies, `sentry-native`, comes
+from GitHub with git submodules. A builder behind a proxy that serves only
+binary caches cannot fetch it, so build the slim ISO there.
+
+`determinate-nixd` is the exception: Determinate Systems publishes it only as a
+finished program. The ISO carries it, but nobody can recompile it.
+
+### What stays on the installed system
+
+The installer copies the ISO's build inputs to the target, because an offline
+machine cannot fetch them later. From the example's full ISO this is 76 GB, so
+give the target a disk of at least 120 GB. If they do not fit, the installer warns you and copies only what a
+configuration change needs. `offline-install --no-build-inputs` skips the copy.
+
+The link `/nix/var/nix/gcroots/offline-build-inputs` protects them from garbage
+collection. To free the space, delete that link and run `nix-collect-garbage`.
+
+The example config also names the usual rebuild tools in
+`/etc/nixos/offline-rebuild-deps`. They keep small configuration changes possible
+even without the copied inputs, and `tools/test-offline-rebuild.sh` checks them.
 
 ## Determinate Nix
 
@@ -184,8 +207,8 @@ Offline flake installs require several workarounds (see
    named `nixos`, or the sole entry if there is only one.
 
 3. **Bake the inputs** into the closure. The ISO store carries the target
-   system's built closure and the source tree of every flake input (but not
-   its derivation closure; see [How it works](#how-it-works)).
+   system's built closure, the inputs of a rebuild, and the source tree of every
+   flake input.
 
 You **must** commit a git-tracked `configs/flake/flake.lock` (generate it with
 `nix flake lock ./configs/flake`); the builder reads it to learn which input

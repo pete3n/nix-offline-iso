@@ -93,6 +93,7 @@ skip_suite() {
 # ── Logic harnesses: fully local, loopback at most, no nix store writes ──
 run_suite "build-iso" "$script_dir/test-build-iso.sh"
 run_suite "offline-install-args" "$script_dir/test-offline-install-args.sh"
+run_suite "keep-build-inputs" "$script_dir/test-keep-build-inputs.sh"
 run_suite "proxy-screen" "$script_dir/test-proxy-screen.sh"
 run_suite "proxied-install" "$script_dir/test-proxied-install.sh"
 run_suite "vm-traffic" "$script_dir/test-vm-traffic.sh"
@@ -120,6 +121,12 @@ for variant in $offline_flake_variants; do
 		skip_suite "offline-rebuild:$variant" "--no-network"
 	fi
 done
+
+if [ "$allow_network" -eq 1 ]; then
+	run_suite "hardware-change" "$script_dir/test-hardware-change.sh"
+else
+	skip_suite "hardware-change" "--no-network"
+fi
 
 if [ -n "$ncache_dir" ]; then
 	if [ "$allow_network" -eq 1 ]; then

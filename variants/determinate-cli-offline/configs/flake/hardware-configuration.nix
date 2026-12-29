@@ -1,7 +1,7 @@
 # Hardware configuration for the example target.
 #
 # offline-install uses this file as it is, because disko owns the disk layout
-# and this ISO cannot rebuild anything at install time. Replace the kernel
+# and an install with disko scans no hardware. Replace the kernel
 # modules with those your machine needs, which `nixos-generate-config
 # --no-filesystems --show-hardware-config` prints. Declare no fileSystems here.
 { lib, modulesPath, ... }:

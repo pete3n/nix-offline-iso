@@ -48,9 +48,8 @@ Pick an installer by what the network can reach at install time:
   so the ISO carries everything the install needs. Build it on any machine
   that can fetch the target's inputs: an internet-connected builder outside
   the network if the network is gone, or a builder inside it through its
-  proxy. It bakes no derivation closure, so its targets commit their
-  hardware configuration and carry their own rebuild tools (see its
-  README).
+  proxy (a proxy that serves only binary caches limits you to the slim ISO; see
+  its README).
 - **`determinate-cli-proxied`**: for every other host, once a cache proxy
   exists. The ISO bakes nothing; the install fetches through the proxy, so
   the ISO stays small and can be built from inside the network.
@@ -70,6 +69,10 @@ nix build .#installer-iso-nixos-cli-offline-channels    # channels-target shape 
 ```
 
 
+Each `*-offline` ISO also has a much smaller `-slim` form, such as
+`installer-iso-nixos-cli-offline-slim`. It cannot compile a changed package
+during an offline install, so use the full ISO for real systems.
+
 Per-variant usage is located in `variants/<variant>/README.md`.
 To cross-build for aarch64/x86_64 specify the output arch in the build command:
 
@@ -84,12 +87,11 @@ differ.
 
 ## Offline vs. Proxy Installers
 
-- **Offline**: the offline installer ISOs bake their derivation closure, and every 
-  flake input's source, with the lock repinned to store paths so the install 
+- **Offline**: the offline installer ISOs bake the target system, the
+  packages that a rebuild for other hardware needs, and every flake input's
+  source, with the lock repinned to store paths so the install
   (and later rebuilds for configuration edits on the installed system) 
-  can be performed on an air-gapped system. (`determinate-cli-offline` is the
-  exception: it bakes no derivation closure, so its targets must commit their
-  hardware config and carry their own rebuild tools; see its README.)
+  can be performed on an air-gapped system.
   The offline variants provide an 
   example target configuration under `variants/<variant>/configs/`; 
   replace it with your own configuration, or build with
@@ -181,15 +183,18 @@ Both fail if an offline ISO's live system tries to reach the internet.
 
 Every harness in `tools/` runs quickly without building an ISO:
 `test-offline-install-args.sh` (installer arg safety for disk partitioning), 
+`test-keep-build-inputs.sh` (what the offline installers leave on the target),
 `test-offline-rebuild.sh <variant-configs>` (target config offline rebuild test),
+`test-hardware-change.sh` (offline install on other hardware; copies each ISO's
+store contents, so it needs time and about 20 GB in `$TMPDIR`),
 `test-overlay.sh` / `test-proxy-screen.sh` (proxy URL config test), 
 `test-proxied-install.sh`, `test-flake-subdir.sh` (what the bake copies to
 `/iso/nix-cfg` for default and `?dir=` targets), `test-vm-traffic.sh` (the VM
 test's network check), `test-cache-proxy.sh` (the VM test's stand-in proxy),
 `test-graphical-install.sh` (the VM test's mouse and keyboard steps).
 `test-drv-identity.sh` (needs
-network) dry-runs the `determinate-cli-offline` build and fails if it would
-compile Determinate Nix from source; run it before building that ISO. 
+network) dry-runs the `determinate-cli-offline-slim` build and fails if it would
+compile Determinate Nix from source. Only the full ISO should do that.
 
 ## Versioning
 

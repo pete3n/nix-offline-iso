@@ -1,0 +1,16 @@
+    # --- offline-iso: keep the build inputs on the target ---
+    # Injected by the nix-offline-iso overlay, after nixos-install succeeded.
+    _offline_keep = subprocess.run(
+        ["pkexec", "offline-keep-build-inputs", root_mount_point],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    libcalamares.utils.debug(_offline_keep.stdout)
+    if _offline_keep.returncode != 0:
+        return (
+            "Failed to copy the build inputs for offline rebuilds",
+            _offline_keep.stdout,
+        )
+    # --- end offline-iso build inputs ---
+

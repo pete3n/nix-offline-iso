@@ -423,7 +423,8 @@ def parse_options():
     parser.add_argument("--accel", choices=["kvm", "tcg"], default="kvm")
     parser.add_argument("--memory", type=int, default=8192, help="MiB")
     parser.add_argument("--cpus", type=int, default=4)
-    parser.add_argument("--disk-size", default="60G")
+    parser.add_argument("--disk-size", default="120G")
+    parser.add_argument("--slim", action="store_true", help="the ISO cannot compile packages")
     parser.add_argument("--upstream", default="https://cache.nixos.org")
     parser.add_argument(
         "--proxy-store",
