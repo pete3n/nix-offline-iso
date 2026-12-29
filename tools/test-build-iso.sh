@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-build-iso — component probe for tools/build-iso.sh (ADR 0009).
+# test-build-iso — component probe for tools/build-iso.sh.
 #
 # Runs the wrapper against a stub `nix` that prints its argv and the
 # ISO_CACHE_URL it inherited, so every flag-assembly and environment-
@@ -114,6 +114,16 @@ expect "validation: malformed ISO_CACHE_URL fails fast" 1 "not a usable Cache UR
 printf 'ISO_INPUT_OVERRIDES="noequalsign"\n' >"$sandbox/.env"
 run_wrapper -- determinate-cli-proxied
 expect "validation: malformed override entry fails fast" 1 "not input=url"
+
+# --- .env parsing ------------------------------------------------------------
+printf 'ISO_INPUT_OVERRIDES="one=path:/a?narHash=x\ntwo=path:/b?narHash=y"\n' >"$sandbox/.env"
+run_wrapper -- determinate-cli-proxied
+expect ".env: overrides on several lines all apply" 0 \
+	"NIX-ARGS: build .*--override-input one path:/a.* --override-input two path:/b"
+
+printf 'ISO_CACHE_URL=http://cache.example\nISO_INPUT_OVERRIDES="unclosed\n' >"$sandbox/.env"
+run_wrapper -- determinate-cli-proxied
+expect ".env: a syntax error stops the build" 1 "could not read .*/\.env"
 
 # --- argument handling ---------------------------------------------------------
 rm -f "$sandbox/.env"

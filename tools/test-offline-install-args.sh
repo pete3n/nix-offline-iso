@@ -25,7 +25,9 @@ printf '#!/usr/bin/env bash\necho 0\n' >"$work/bin/id"
 cat >"$work/bin/nix" <<'EOF'
 #!/usr/bin/env bash
 case "$*" in
-  *nixosConfigurations.nixos.config*) printf '%s' "${TEST_DISKO_PROBE:-@no-disko@}" ;;
+  *'nixosConfigurations."broken.lan".config'*) echo "error: undefined variable" >&2; exit 1 ;;
+  *'nixosConfigurations."web.lan".config'* | *'nixosConfigurations."nixos".config'*)
+    printf '%s' "${TEST_DISKO_PROBE:-@no-disko@}" ;;
   *nixosConfigurations*) printf 'nixos' ;;
   *) echo "unexpected nix invocation in test: $*" >&2; exit 99 ;;
 esac
@@ -103,6 +105,21 @@ TEST_DISKO_PROBE="@no-disko@" \
 	"ignoring .*\.flake-dir && Using configuration from $work/cfg\$ && ERASE all data on /dev/vda" \
 	--disk /dev/vda
 rm "$work/cfg/.flake-dir"
+
+# 7. A configuration that does not evaluate stops before the prompt, even when
+#    the operator would confirm, and shows Nix's error.
+run_installer broken-config 1 "YES" \
+	"broken.lan in .* does not evaluate && undefined variable && No disk was changed" \
+	--host broken.lan --disk /dev/vda
+
+# 8. A configuration name with a dot keeps its disko layout.
+TEST_DISKO_PROBE="/dev/null" \
+	run_installer dotted-host 1 "no" 'WIPES and partitions && ^     /dev/null$' --host web.lan
+
+# 9. A link to a disk resolves to the kernel's name, which partition names use.
+ln -s /dev/testdisk "$work/disk-by-id"
+TEST_DISKO_PROBE="@no-disko@" \
+	run_installer disk-link 1 "no" "ERASE all data on /dev/testdisk " --disk "$work/disk-by-id"
 
 if [ -s "$destructive_log" ]; then
 	echo ">> FAIL: destructive tools were invoked:"
