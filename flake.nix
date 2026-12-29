@@ -5,7 +5,7 @@
   # committed lock; production ISOs point the input at a private flake instead:
   #   nix build .#installer-iso-determinate-cli-offline \
   #     --override-input target-determinate-cli-offline path:/your/flake
-  # The proxied variantss deliberately have no target input.
+  # The proxied variants deliberately have no target input.
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-26.11";
 
@@ -68,8 +68,9 @@
       # ISO images: nix build .#installer-iso-<variant>
       # The nixos-*-offline variants also ship the channels-target shape as
       # installer-iso-<variant>-channels.
-      # The -slim ISOs of the offline variants leave out the compilers and sources. They install the same
-      # systems, but cannot compile a changed package offline.
+      # The -slim ISOs of the offline variants leave out the compilers and
+      # sources. They install the same systems, but cannot compile a changed
+      # package offline.
       packages = shared.forAllSystems (
         system:
         let

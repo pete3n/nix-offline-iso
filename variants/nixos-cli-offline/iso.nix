@@ -2,9 +2,8 @@
 # attempts at install time. Supports both target shapes: the flake target
 # (path-pinned lock bake) and the channels target (a plain configuration.nix).
 # Ported from the nixos-26.05-cli branch's flake; the flake-target bake and
-# the installer script are the determinate line's newer copies (ADR 0008
-# precedence rule). Offline rebuilds after the install rely on the
-# offline-rebuild-deps file (ADR 0001) in this variant's example configs.
+# the installer script are the determinate line's newer copies.
+# Offline rebuilds after the install rely on the offline-rebuild-deps file in this variant's example configs.
 {
   nixpkgs,
   targetFlake,
