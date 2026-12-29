@@ -3,12 +3,24 @@
     "date": "2026-12-28",
     "nixpkgs": "08188e72276848880a783b2a36619fe3766f3173",
     "result": "pass",
-    "sources": "17453e1551932b94"
+    "sources": "f050bffb7c9e10bd"
   },
   "build": {
     "date": "2026-12-28",
     "nixpkgs": "08188e72276848880a783b2a36619fe3766f3173",
     "result": "pass",
-    "sources": "b251a6304d7481d7"
+    "sources": "d8905eee7b6d075e"
+  },
+  "install": {
+    "date": "2026-12-29",
+    "nixpkgs": "08188e72276848880a783b2a36619fe3766f3173",
+    "result": "pass",
+    "sources": "3c36a34ccbddf416"
+  },
+  "rebuild": {
+    "date": "2026-12-29",
+    "nixpkgs": "08188e72276848880a783b2a36619fe3766f3173",
+    "result": "pass",
+    "sources": "3c36a34ccbddf416"
   }
 }

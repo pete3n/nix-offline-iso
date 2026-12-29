@@ -59,6 +59,9 @@ run it, the script:
    the finished path with `nixos-install --system`, which just copies the closure
    to the target. Building in the live store (not the empty target store) is what
    lets the install succeed offline.
+4. For a channels install, copies the live system's `nixos` channel to the
+   target, so that `nixos-rebuild switch` works there with no network. To move
+   to newer packages, run `nix-channel --update` once the machine is online.
 
 The installer is also configured to run nix **fully offline** during install
 (`nix.settings.substituters = [ ]` and `flake-registry = ""`). Without this, nix
