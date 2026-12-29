@@ -49,9 +49,8 @@ Pick an installer by what the network can reach at install time:
   so the ISO carries everything the install needs. Build it on any machine
   that can fetch the target's inputs: an internet-connected builder outside
   the network if the network is gone, or a builder inside it through its
-  proxy. It cannot rebuild for other hardware, so its targets commit
-  their hardware configuration and carry their own rebuild tools (see its
-  README).
+  proxy (a proxy that serves only binary caches limits you to the slim ISO; see
+  its README).
 - **`determinate-cli-proxied`**: for every other host, once a cache proxy
   exists. The ISO bakes nothing; the install fetches through the proxy, so
   the ISO stays small and can be built from inside the network.
@@ -71,7 +70,7 @@ nix build .#installer-iso-nixos-cli-offline-channels    # channels-target shape 
 ```
 
 
-Each `nixos-*-offline` ISO also has a much smaller `-slim` form, such as
+Each `*-offline` ISO also has a much smaller `-slim` form, such as
 `installer-iso-nixos-cli-offline-slim`. It cannot compile a changed package
 during an offline install, so use the full ISO for real systems.
 
@@ -93,9 +92,7 @@ differ.
   packages that a rebuild for other hardware needs, and every flake input's
   source, with the lock repinned to store paths so the install
   (and later rebuilds for configuration edits on the installed system) 
-  can be performed on an air-gapped system. (`determinate-cli-offline` is the
-  exception: it cannot rebuild for other hardware, so its targets must commit their
-  hardware config and carry their own rebuild tools; see its README.)
+  can be performed on an air-gapped system.
   The offline variants provide an 
   example target configuration under `variants/<variant>/configs/`; 
   replace it with your own configuration, or build with
@@ -197,8 +194,8 @@ store contents, so it needs time and about 20 GB in `$TMPDIR`),
 test's network check), `test-cache-proxy.sh` (the VM test's stand-in proxy),
 `test-graphical-install.sh` (the VM test's mouse and keyboard steps).
 `test-drv-identity.sh` (needs
-network) dry-runs the `determinate-cli-offline` build and fails if it would
-compile Determinate Nix from source; run it before building that ISO. 
+network) dry-runs the `determinate-cli-offline-slim` build and fails if it would
+compile Determinate Nix from source. Only the full ISO should do that.
 
 ## Versioning
 
