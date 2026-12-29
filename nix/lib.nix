@@ -103,38 +103,69 @@ rec {
 
   # Shared ISO image module. `cfgDir` is copied to /iso/nix-cfg; the
   # installer copies it into /etc/nixos at install time.
-  #
-  # `includeSystemBuildDependencies` bakes the installer system's own
-  # build/derivation closure into the ISO store. Only the graphical channels
-  # installer needs it: its target config is merged into the installer
-  # system, so the installer's build closure is how the target's build deps
-  # get baked. Every flake installer bakes the target's build deps
-  # explicitly (targetToplevel.drvPath) instead. The installer itself is
-  # throwaway and never rebuilt, so shipping its build closure would only
-  # bloat the ISO.
   mkIsoModule =
     {
       cfgDir,
       extraStoreContents ? [ ],
-      includeSystemBuildDependencies ? false,
+      # What the installed system needs for offline rebuilds. The installers
+      # copy it to the target.
+      buildInputs ? [ ],
     }:
     (
-      { config, ... }:
       {
-        isoImage = {
-          contents = [
-            {
-              source = cfgDir;
-              target = "/nix-cfg";
-            }
+        config,
+        lib,
+        pkgs,
+        ...
+      }:
+      let
+        storeContents = [ config.system.build.toplevel ] ++ extraStoreContents;
+      in
+      {
+        options.offlineInstaller.buildInputs = lib.mkOption {
+          type = lib.types.listOf lib.types.raw;
+          description = "Store paths that the installers keep on the target for offline rebuilds.";
+        };
+
+        config = {
+          offlineInstaller = { inherit buildInputs; };
+          # This one store path refers to all of the inputs, so the ISO carries
+          # them and one garbage collector root on the target protects them.
+          environment.etc."offline-build-inputs".source =
+            pkgs.closureInfo { rootPaths = config.offlineInstaller.buildInputs; } + "/store-paths";
+          environment.systemPackages = [
+            (pkgs.writeShellApplication {
+              name = "offline-keep-build-inputs";
+              runtimeInputs = [
+                pkgs.coreutils
+                pkgs.gawk
+                config.nix.package
+              ];
+              text = builtins.readFile ../cli/keep-build-inputs.sh;
+            })
           ];
-          storeContents = [ config.system.build.toplevel ] ++ extraStoreContents;
-          inherit includeSystemBuildDependencies;
-          # nixpkgs asks mksquashfs for 1 MiB blocks. Small files share blocks,
-          # and the kernel keeps only three of those unpacked, so parallel
-          # copies unpack the same blocks many times. Installs took two to three
-          # times as long. mksquashfs obeys the last -b it receives.
-          squashfsCompression = "gzip -Xcompression-level 1 -b 131072";
+
+          # What tools/test-hardware-change.sh needs to repeat an install's build
+          # without an ISO: the configuration, and the list of baked store paths.
+          system.build.installProbe = pkgs.runCommand "install-probe" { } ''
+            mkdir $out
+            ln -s ${cfgDir} $out/config
+            cp ${pkgs.writeText "store-contents" (nixpkgs.lib.concatLines (map toString storeContents))} $out/store-contents
+          '';
+          isoImage = {
+            inherit storeContents;
+            contents = [
+              {
+                source = cfgDir;
+                target = "/nix-cfg";
+              }
+            ];
+            # nixpkgs asks mksquashfs for 1 MiB blocks. Small files share blocks,
+            # and the kernel keeps only three of those unpacked, so parallel
+            # copies unpack the same blocks many times. Installs took two to three
+            # times as long. mksquashfs obeys the last -b it receives.
+            squashfsCompression = "gzip -Xcompression-level 1 -b 131072";
+          };
         };
       }
     );
@@ -263,6 +294,93 @@ rec {
         ${targetSystem}. Supply a ${system} target configuration.
       '';
 
+  # Turns on what the installer's hardware scan can turn on, and what the
+  # documented manual partitioning needs. The scan runs on a machine that the
+  # builder has never seen, so the ISO must carry the packages for all of it.
+  anyHardwareModule =
+    {
+      lib,
+      pkgs,
+      modulesPath,
+      ...
+    }:
+    let
+      isX86 = pkgs.stdenv.hostPlatform.isx86_64;
+      filesystems = [
+        "btrfs"
+        "ext4"
+        "f2fs"
+        "vfat"
+        "xfs"
+      ];
+    in
+    {
+      imports = [
+        (modulesPath + "/installer/scan/not-detected.nix")
+        (modulesPath + "/profiles/qemu-guest.nix")
+      ];
+      hardware.cpu.amd.updateMicrocode = lib.mkIf isX86 (lib.mkForce true);
+      hardware.cpu.intel.updateMicrocode = lib.mkIf isX86 (lib.mkForce true);
+      virtualisation.hypervGuest.enable = lib.mkForce true;
+      virtualisation.virtualbox.guest.enable = lib.mkIf isX86 (lib.mkForce true);
+      boot.supportedFilesystems = filesystems;
+      boot.initrd.supportedFilesystems = filesystems;
+      boot.initrd.luks.devices.offline-iso-any-hardware.device = "/dev/disk/by-uuid/any";
+    };
+
+  # Everything an offline install needs to rebuild the target after the hardware
+  # scan replaces hardware-configuration.nix. A scan can add the packages that
+  # anyHardwareModule turns on. Beyond those, it only repeats the steps that
+  # assemble the system, so the ISO carries the inputs of those steps. The
+  # target's build graph (see withBuildGraph) lacks the packages that a scan adds.
+  mkHardwareChangeInputs =
+    targetConfig:
+    let
+      anyHardware = targetConfig.extendModules { modules = [ anyHardwareModule ]; };
+      assemblySteps =
+        target:
+        let
+          inherit (target.config.system) build;
+        in
+        [
+          build.toplevel
+          build.etc
+          build.modulesClosure
+          target.config.system.path
+          # The initrd drops its references, and its inputDerivation would too,
+          # so Nix would not see that it needs them.
+          (build.initialRamdisk.overrideAttrs { unsafeDiscardReferences = { }; })
+        ]
+        # A channels install evaluates the manual a little differently.
+        ++ nixpkgs.lib.optionals (build ? manual) [
+          build.manual.optionsJSON
+          build.manual.manualHTML
+          build.manual.nixos-configuration-reference-manpage
+        ];
+    in
+    [ anyHardware.config.system.build.toplevel ]
+    ++ map (step: step.inputDerivation) (assemblySteps targetConfig ++ assemblySteps anyHardware)
+    # The udev and D-Bus steps have no attribute of their own, so name the tools
+    # that only they use. tools/test-hardware-change.sh finds a missing one.
+    ++ [
+      targetConfig.pkgs.mdadm
+      targetConfig.pkgs.findXMLCatalogs
+    ];
+
+  # Adds the target's whole build graph to an installer's ISO: every compiler,
+  # source archive and build-time output. An operator can then change a package
+  # and compile it with no network, during the install and on the installed
+  # system. It adds many gigabytes to both, so each variant also offers a slim
+  # ISO without it, for quick tests.
+  # Nix bakes all of the graph or none: one output that no cache publishes and
+  # that cannot be rebuilt makes the ISO unbuildable. Determinate targets have
+  # such outputs.
+  withBuildGraph =
+    targetToplevel: slimInstaller:
+    slimInstaller.extendModules {
+      modules = [ { offlineInstaller.buildInputs = [ targetToplevel.drvPath ]; } ];
+    };
+
   # The flake-target bake: everything an offline flake install needs in the
   # ISO store, derived from the target flake input (so a production build
   # can point it at a private flake with:
@@ -273,18 +391,10 @@ rec {
       system,
       targetFlake,
       variantName,
-      # Bake the target's BUILD closure (drvs + sources + every build-time
-      # output) so divergent-hardware installs can rebuild glue derivations
-      # offline. This is all-or-nothing by Nix semantics: a raw drvPath in
-      # storeContents realizes every output of every drv in the build graph
-      # at bake time, and exportReferencesGraph lists those outputs into the
-      # image either way — so an unrealizable output anywhere in the graph
-      # (e.g. Determinate's unpublished separateDebugInfo outputs, whose
-      # rebuild dies on sentry-native's un-routable git fetch) makes the ISO
-      # unbuildable. Variants whose targets install a committed config
-      # verbatim (disko + committed hardware-configuration.nix: the eval
-      # reproduces the baked drvs, nothing rebuilds) turn this off.
-      bakeBuildDependencies ? true,
+      # Let the install rebuild the target for the machine that it runs on.
+      # Turn this off for a target that installs its committed configuration
+      # as it is.
+      supportHardwareChanges ? true,
     }:
     let
       pkgs = nixpkgs.legacyPackages.${system};
@@ -444,17 +554,10 @@ rec {
         # Built target system (runtime closure).
         targetToplevel
       ]
-      # The target's build closure, for offline rebuilds after
-      # nixos-generate-config regenerates hardware-configuration.nix. The
-      # raw drvPath realizes and bakes every build-time output — see the
-      # bakeBuildDependencies doc above for why this must be optional.
-      # (unsafeDiscardOutputDependency is NOT a lighter middle ground:
-      # exportReferencesGraph still lists the unrealized outputs and
-      # mksquashfs dies statting them — field-found 2026-08-18.)
-      ++ (if bakeBuildDependencies then [ targetToplevel.drvPath ] else [ ])
-      ++ diskoStoreContents
+      ++ diskoStoreContents;
       # Every flake input's source, so the baked path-pinned lock resolves
-      # entirely from the store offline.
-      ++ inputSources;
+      # entirely from the store offline, plus the inputs of a rebuild.
+      buildInputs =
+        inputSources ++ nixpkgs.lib.optionals supportHardwareChanges (mkHardwareChangeInputs targetConfig);
     };
 }
