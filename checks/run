@@ -19,13 +19,18 @@
 # Locally only (large downloads; install and boot also need KVM). build,
 # install and boot record their results in checks/status/, which the README's
 # badges show:
-#   checks/run rebuild             probe offline rebuilds of the example targets
+#   checks/run rebuild             probe offline rebuilds of the example targets,
+#                                  and offline installs on other hardware
 #   checks/run build [variant...]  build ISOs, linked as result-iso-<variant>
 #   checks/run install [variant...]
 #                                  install each built ISO in an isolated VM,
 #                                  boot the installed system, and rebuild it.
 #                                  A proxied ISO reaches only a cache proxy,
 #                                  which keeps its downloads in ~/.cache
+#   checks/run build --slim [variant...]
+#   checks/run install --slim [variant...]
+#                                  the same for the slim ISOs, which build and
+#                                  copy much faster. These record no result
 #   checks/run boot [variant...]   boot each built graphical ISO in an isolated
 #                                  VM and wait for its installer window
 #
@@ -51,6 +56,13 @@ all_variants=(
 	nixos-graphical-offline nixos-graphical-offline-channels
 	nixos-graphical-proxied
 )
+# These also have a slim ISO, installer-iso-<variant>-slim.
+slim_variants=(
+	nixos-cli-offline nixos-cli-offline-channels
+	nixos-graphical-offline nixos-graphical-offline-channels
+)
+# --slim sets this to -slim.
+iso_suffix=""
 offline_flake_variants=(determinate-cli-offline nixos-cli-offline nixos-graphical-offline)
 # shellcheck disable=SC2034
 graphical_variants=(nixos-graphical-offline nixos-graphical-offline-channels nixos-graphical-proxied)
@@ -94,6 +106,8 @@ lint() {
 
 # GitHub's runners have python3, so only a machine without it needs Nix here.
 status() {
+	# The badges describe the full ISOs, so a slim ISO's result does not count.
+	[ -z "$iso_suffix" ] || return 0
 	if command -v python3 >/dev/null; then
 		python3 "$checks_dir/status.py" "$@"
 	else
@@ -133,7 +147,7 @@ evaluate_one() {
 }
 
 evaluate() {
-	local selected mismatches labels label outputs expected failed=0 max_jobs="${CHECKS_JOBS:-$(nproc)}"
+	local selected mismatches labels label output outputs expected failed=0 max_jobs="${CHECKS_JOBS:-$(nproc)}"
 	# Each evaluation can use over 1 GB of memory.
 	[ "$max_jobs" -le 8 ] || max_jobs=8
 	selected="$(select_variants all_variants "$@")" || exit 1
@@ -155,13 +169,15 @@ evaluate() {
 			(builtins.attrNames packages))')" || die "flake.nix does not evaluate (above)."
 	# CI evaluates the variants listed here, so a new output must join the list.
 	outputs="$(printf '%s\n' "$labels" | sed 's|.*/installer-iso-||' | sort -u)"
-	expected="$(printf '%s\n' "${all_variants[@]}" | sort -u)"
+	expected="$(printf '%s\n' "${all_variants[@]}" "${slim_variants[@]/%/-slim}" | sort -u)"
 	if [ "$outputs" != "$expected" ]; then
 		echo "FAIL variants: all_variants in checks/run does not match flake.nix"
 		failed=1
 	fi
 	while read -r label; do
-		[[ " ${selected//$'\n'/ } " == *" ${label##*/installer-iso-} "* ]] || continue
+		# Naming a variant also evaluates its slim ISO.
+		output="${label##*/installer-iso-}"
+		[[ " ${selected//$'\n'/ } " == *" ${output%-slim} "* ]] || continue
 		while [ "$(jobs -rp | wc -l)" -ge "$max_jobs" ]; do
 			wait -n || failed=1
 		done
@@ -190,6 +206,7 @@ rebuild() {
 	for variant in "${offline_flake_variants[@]}"; do
 		tools/test-offline-rebuild.sh "variants/$variant/configs/flake" || failed+=("$variant")
 	done
+	tools/test-hardware-change.sh || failed+=(hardware-change)
 	[ "${#failed[@]}" -eq 0 ] || die "offline rebuild probes failed: ${failed[*]}"
 }
 
@@ -207,10 +224,11 @@ select_variants() {
 }
 
 build() {
-	local selected variant failed=()
-	selected="$(select_variants all_variants "$@")" || exit 1
+	local selected variant allowed_variants=all_variants failed=()
+	[ -z "$iso_suffix" ] || allowed_variants=slim_variants
+	selected="$(select_variants "$allowed_variants" "$@")" || exit 1
 	for variant in $selected; do
-		echo ">> building $variant"
+		echo ">> building $variant$iso_suffix"
 		# This gate finds in seconds what would otherwise fail deep into the
 		# build: a plan that compiles Determinate Nix from source.
 		if [ "$variant" = determinate-cli-offline ] && ! tools/test-drv-identity.sh; then
@@ -220,7 +238,7 @@ build() {
 		fi
 		# Plain nix build ignores .env, so this always builds the defaults.
 		if nix_ build --no-write-lock-file --print-build-logs \
-			--out-link "result-iso-$variant" ".#installer-iso-$variant"; then
+			--out-link "result-iso-$variant$iso_suffix" ".#installer-iso-$variant$iso_suffix"; then
 			status record "$variant" build=pass
 		else
 			status record "$variant" build=fail
@@ -233,15 +251,16 @@ build() {
 
 # Runs one VM test script on each selected ISO and records its phases.
 vm_test() {
-	local script="$1" allowed_variants="$2" selected variant iso firmware variant_script failed=()
+	local script="$1" allowed_variants="$2" selected variant iso firmware variant_script output
+	local options failed=()
 	shift 2
 	selected="$(select_variants "$allowed_variants" "$@")" || exit 1
 	firmware="$(nix_ build --no-link --print-out-paths --inputs-from . nixpkgs#OVMF.fd)" \
 		|| die "could not fetch the VM firmware."
 	for variant in $selected; do
-		iso="$(find -L "result-iso-$variant" -name '*.iso' 2>/dev/null | head -n 1)"
+		iso="$(find -L "result-iso-$variant$iso_suffix" -name '*.iso' 2>/dev/null | head -n 1)"
 		if [ -z "$iso" ]; then
-			echo "FAIL $variant: no ISO. Run checks/run build $variant first."
+			echo "FAIL $variant: no ISO. Run checks/run build ${iso_suffix:+--slim }$variant first."
 			failed+=("$variant")
 			continue
 		fi
@@ -250,16 +269,19 @@ vm_test() {
 			"vm_install.py nixos-graphical-"*) variant_script=vm_graphical_install.py ;;
 			"vm_install.py "*-proxied) variant_script=vm_proxied.py ;;
 		esac
-		rm -f "result-vm-$variant/phases.json"
+		options=()
+		[ -z "$iso_suffix" ] || options+=(--slim)
+		output="result-vm-$variant$iso_suffix"
+		rm -f "$output/phases.json"
 		nix_ shell --inputs-from . nixpkgs#python3 nixpkgs#qemu_kvm nixpkgs#openssh \
 			nixpkgs#imagemagick nixpkgs#tesseract --command \
 			python3 -B "$checks_dir/$variant_script" \
 			--variant "$variant" --iso "$iso" --firmware "$firmware/FV" \
-			--output "result-vm-$variant" \
+			--output "$output" "${options[@]}" \
 			|| failed+=("$variant")
 		# The test writes no phases when it could not start a VM.
-		if [ -f "result-vm-$variant/phases.json" ]; then
-			status record "$variant" --phases "result-vm-$variant/phases.json"
+		if [ -f "$output/phases.json" ]; then
+			status record "$variant" --phases "$output/phases.json"
 		fi
 	done
 	[ "${#failed[@]}" -eq 0 ] || die "VM tests failed: ${failed[*]}"
@@ -267,7 +289,9 @@ vm_test() {
 }
 
 install() {
-	vm_test vm_install.py all_variants "$@"
+	local allowed_variants=all_variants
+	[ -z "$iso_suffix" ] || allowed_variants=slim_variants
+	vm_test vm_install.py "$allowed_variants" "$@"
 }
 
 boot() {
@@ -299,7 +323,14 @@ update() {
 command_name="${1:-}"
 [ "$#" -eq 0 ] || shift
 case "$command_name" in
-	build | install | boot) "$command_name" "$@" ;;
+	build | install)
+		if [ "${1:-}" = --slim ]; then
+			iso_suffix=-slim
+			shift
+		fi
+		"$command_name" "$@"
+		;;
+	boot) boot "$@" ;;
 	format | lint | harness | rebuild | update | badges)
 		[ "$#" -eq 0 ] || usage
 		"$command_name"

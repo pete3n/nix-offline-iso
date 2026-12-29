@@ -8,7 +8,7 @@
 #      cache serves.
 #   2. Baking targetToplevel.drvPath demands EVERY output of the build
 #      closure realized, including Determinate's unpublished
-#      separateDebugInfo outputs (bakeBuildDependencies=false opts out).
+#      separateDebugInfo outputs (supportHardwareChanges=false opts out).
 #
 # Either failure puts nix-src in the build plan, and its source build dies on
 # sentry-native's git+submodules fetch (which a tarball-only cache proxy
@@ -51,7 +51,7 @@ if [ -n "$offenders" ]; then
 	echo "Triage: compare a planned determinate-nix drv against the running nix"
 	echo "  (nix derivation show <drv> — a dirty/pre version = metadata-poor pins"
 	echo "   or a metadata-dropping override; a clean version = an all-outputs"
-	echo "   consumer, check bakeBuildDependencies wiring in nix/lib.nix)."
+	echo "   consumer, check supportHardwareChanges wiring in nix/lib.nix)."
 	exit 1
 fi
 echo "PASS: no nix-src / sentry builds in the determinate bake plan"

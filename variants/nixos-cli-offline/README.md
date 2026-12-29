@@ -22,9 +22,9 @@ Two install types are supported:
 2. Put your system config in either `configs/channels/` or `configs/flake/`.
    Keep the provided `hardware-configuration.nix` template. It is needed to build
    the ISO closure and is overwritten by the real hardware scan at install time.
-   If there are significant differences between the target hardware and the
-   `hardware-configuration.nix` template, then you may need to replace the template
-   config with the generated one so that the ISO includes necessary dependencies.
+   The ISO carries what common hardware needs (see
+   [Supported hardware](#supported-hardware)). For anything else, replace the
+   template with the configuration generated on the target machine.
 3. For a flake target, the `nixosConfigurations.<name>` attribute must match the
    installer hostname (default `nixos`) or the `--host NAME` you pass to
    `offline-install`.
@@ -69,9 +69,48 @@ reaches out to `cache.nixos.org` (binary-cache probe) and `channels.nixos.org`
 (global flake registry) and fails with no network. Because
 `nixos-generate-config` regenerates `hardware-configuration.nix` for the target
 machine at install time, the installed system differs slightly from what was
-pre-built, so a small rebuild must be performed. The ISO bakes the target's
-**build/derivation closure** so that the rebuild runs offline from sources
-already in the store.
+pre-built, so a small rebuild must be performed. The ISO
+carries the tools and packages for that rebuild, so it runs offline.
+
+## Supported hardware
+
+The install rebuilds the system for the hardware that it finds, with no network.
+The ISO carries the packages for:
+
+- Intel and AMD CPU microcode, and the redistributable firmware
+- ext4, btrfs, xfs, f2fs and vfat filesystems, swap, LUKS and LVM
+- QEMU/KVM, Hyper-V and VirtualBox guests
+
+If your target needs other drivers, such as `broadcom_sta`, add them to its
+configuration before you build the ISO. `tools/test-hardware-change.sh` rebuilds
+the example targets for this hardware without an ISO or a VM.
+
+## Full and slim ISOs
+
+- `installer-iso-nixos-cli-offline` also carries the compilers, sources and
+  build tools behind every package in the target. You can change such a package,
+  for example with an overlay or a patch, and compile it with no network, both
+  during the install and later on the installed system. **Use this ISO for real
+  systems.**
+- `installer-iso-nixos-cli-offline-slim` leaves those out and is much smaller.
+  It installs the same system on the same hardware, but it cannot compile a
+  changed package. It suits tests, and targets that you will not change.
+
+The channels ISOs come in the same two forms (`-channels` and `-channels-slim`).
+
+### What stays on the installed system
+
+The installer copies the ISO's build inputs to the target, because an offline
+machine cannot fetch them later. From a full ISO this takes tens of gigabytes of
+disk space. If the disk is too small, the installer warns you and leaves them
+out; the system still works. `offline-install --no-build-inputs`
+skips the copy.
+
+The link `/nix/var/nix/gcroots/offline-build-inputs` protects them from garbage
+collection. To free the space, delete that link and run `nix-collect-garbage`.
+
+An offline machine still cannot install software that the ISO never carried. Put
+everything that you may want later into the target configuration.
 
 ## Layout
 
@@ -149,8 +188,8 @@ Offline flake installs require several workarounds (see
    named `nixos`, or the sole entry if there is only one.
 
 3. **Bake the inputs** into the closure. The ISO store carries the target
-   system's built closure, its derivation closure (`.drv`s + source tarballs, for
-   the hardware-config rebuild), and the source tree of every flake input.
+   system's built closure, the inputs of the hardware-config rebuild, and the
+   source tree of every flake input.
 
 You **must** commit a git-tracked `configs/flake/flake.lock` (generate it with
 `nix flake lock ./configs/flake`); the builder reads it to learn which input

@@ -8,6 +8,7 @@ DISK=""
 HOST=""
 NO_DISKO=0
 NO_VERIFY=0
+KEEP_BUILD_INPUTS=1
 CFG_DIR=""
 FLAKE_DIR=""
 
@@ -18,7 +19,7 @@ trusted-substituters ="
 
 usage() {
 	cat <<EOF
-Usage: offline-install [--disk /dev/DEVICE] [--host NAME] [--root DIR] [--no-disko] [--config DIR] [--flake-dir SUBDIR]
+Usage: offline-install [--disk /dev/DEVICE] [--host NAME] [--root DIR] [--no-disko] [--no-build-inputs] [--config DIR] [--flake-dir SUBDIR]
 
   --disk DEV   Wipe DEV and create a single-disk layout (GPT: 1024MiB ESP + ext4
                root), mount it at --root, then install. DESTROYS ALL DATA ON DEV.
@@ -38,6 +39,10 @@ Usage: offline-install [--disk /dev/DEVICE] [--host NAME] [--root DIR] [--no-dis
                a whole source tree (so the flake can reach siblings through
                relative path inputs). Default: what the ISO recorded in
                .flake-dir, else the source's top level.
+  --no-build-inputs
+               Do not leave the ISO's build inputs on the target. This saves
+               disk space, but the installed system can then rebuild offline
+               only for small changes.
   --no-verify  Skip the post-install read-back verification of the target's
                Nix store (it re-reads the copied closure from disk to catch
                storage that silently loses writes).
@@ -66,6 +71,10 @@ while [ "$#" -gt 0 ]; do
 			;;
 		--no-disko)
 			NO_DISKO=1
+			shift
+			;;
+		--no-build-inputs)
+			KEEP_BUILD_INPUTS=0
 			shift
 			;;
 		--no-verify)
@@ -379,6 +388,10 @@ if [ -e "$(flake_path "$ROOT/etc/nixos")/flake.nix" ]; then
 		# populates $ROOT/nix/store and registers the paths in the target's Nix DB.
 		nix copy --offline --no-check-sigs --to "$ROOT" "${src_paths[@]}"
 	fi
+fi
+
+if [ "$KEEP_BUILD_INPUTS" -eq 1 ]; then
+	offline-keep-build-inputs "$ROOT"
 fi
 
 # Read the installed store back from disk before declaring success. A
