@@ -5,8 +5,9 @@
 This repo provides [NixOS](https://nixos.org) ISO builders for offline and proxied networks.
 The offline installation ISOs save every dependency in the ISO's store, and 
 proxied installs source flake inputs through a reverse-proxy / Nix binary cache 
-server. Each installer variant comes with a NixOS community version and a
-[Determinate Nix](https://determinate.systems) version.
+server. The CLI installers come with community Nix or with
+[Determinate Nix](https://determinate.systems). The graphical ones use community
+Nix.
 
 ## Installers
 
@@ -60,8 +61,8 @@ Pick an installer by what the network can reach at install time:
 
 
 ## Usage
-Either run the provide builder script from `./tools/build-iso.sh` or use nix build
-directly to build an ISO: 
+Build an ISO with `./tools/build-iso.sh <variant>`, which also reads `.env`, or
+with `nix build`:
 
 ```
 nix build .#installer-iso-<variant>          # e.g. installer-iso-determinate-cli-offline
@@ -126,7 +127,7 @@ differ.
 
 - **Proxied**: the ISO bakes nothing and owns no URLs. The target configuration 
   is intended to be provided at install time. This method was specifically designed
-  to utilized a [private cache proxy](https://nixos.wiki/wiki/FAQ/Private_Cache_Proxy). 
+  to use a [private cache proxy](https://nixos.wiki/wiki/FAQ/Private_Cache_Proxy). 
   The URL to this proxy can be configured in the installer.
 
   - **Environment**: The proxied ISOs support reading from a .env file in the
@@ -154,7 +155,7 @@ differ.
 ## Layout
 
 ```
-flake.nix               # provides five installer-iso-* outputs
+flake.nix               # provides the installer-iso-* outputs
 nix/lib.nix             # shared build library (bake logic, modules)
 cli/                    # console installers (offline-install, proxied-install, proxy-setup)
 calamares/              # calamares mods (overlay config files, proxy screen, injects)
@@ -172,9 +173,10 @@ without arguments to list the commands. GitHub runs `format`, `lint`, `eval` and
 release. The last two need KVM and test each ISO in an isolated VM:
 
 - `install` covers every ISO. It drives the graphical installers by mouse and
-  keyboard. It installs the ISO, boots the result and rebuilds it. An offline ISO's VM reaches nothing. The proxied ISO's VM reaches
-  only a stand-in cache proxy, which passes requests on to `cache.nixos.org`,
-  logs them, and keeps its downloads in `~/.cache/nix-offline-iso`.
+  keyboard. It installs the ISO, boots the result and rebuilds it. An offline
+  ISO's VM reaches nothing. A proxied ISO's VM reaches only a stand-in cache
+  proxy, which passes requests on to `cache.nixos.org`, logs them, and keeps its
+  downloads in `~/.cache/nix-offline-iso`.
 - `boot` covers the graphical ISOs. It reads the VM's screen and waits for the
   installer window, which is the Proxy screen on the proxied ISO. On the offline
   ISOs it also moves past the welcome page and searches from GNOME's overview.
@@ -191,15 +193,30 @@ store contents, so it needs time and about 20 GB in `$TMPDIR`),
 `test-proxied-install.sh`, `test-flake-subdir.sh` (what the bake copies to
 `/iso/nix-cfg` for default and `?dir=` targets), `test-vm-traffic.sh` (the VM
 test's network check), `test-cache-proxy.sh` (the VM test's stand-in proxy),
-`test-graphical-install.sh` (the VM test's mouse and keyboard steps).
+`test-graphical-install.sh` (the VM test's mouse and keyboard steps),
+`test-config-copy.sh` (how the graphical offline installer copies your flake).
 `test-drv-identity.sh` (needs
 network) dry-runs the `determinate-cli-offline-slim` build and fails if it would
 compile Determinate Nix from source. Only the full ISO should do that.
 
 ## Versioning
 
-`main` tracks the current stable NixOS release. Previous versions will be left
-available but unmaintained in version-specific branches (e.g. nixos-26.05).
+| Branch | Follows | Support |
+|---|---|---|
+| `main` | `nixos-unstable` | New features and fixes land here first. |
+| `nixos-26.11` | NixOS 26.11 (stable) | Receives fixes and tested lock updates. |
+| `nixos-26.05` | NixOS 26.05 | Frozen: it receives no more changes. |
+
+A plain clone builds unstable installers. For a stable installer, check out the
+release branch:
+
+```
+git clone --branch nixos-26.11 https://github.com/pete3n/nix-offline-iso
+```
+
+The locks on `main` hold the last unstable commit that passed every local test,
+so they can trail the channel. Each week, the `unstable` workflow evaluates
+`main` against the newest unstable and runs the harnesses. It commits nothing.
 
 ## License
 
