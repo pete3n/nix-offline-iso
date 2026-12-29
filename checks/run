@@ -59,6 +59,7 @@ all_variants=(
 # These also have a slim ISO, installer-iso-<variant>-slim.
 slim_variants=(
 	nixos-cli-offline nixos-cli-offline-channels
+	determinate-cli-offline
 	nixos-graphical-offline nixos-graphical-offline-channels
 )
 # --slim sets this to -slim.
@@ -229,10 +230,9 @@ build() {
 	selected="$(select_variants "$allowed_variants" "$@")" || exit 1
 	for variant in $selected; do
 		echo ">> building $variant$iso_suffix"
-		# This gate finds in seconds what would otherwise fail deep into the
-		# build: a plan that compiles Determinate Nix from source.
-		if [ "$variant" = determinate-cli-offline ] && ! tools/test-drv-identity.sh; then
-			status record "$variant" build=fail
+		# The slim ISO needs only published parts of Determinate Nix, so a plan
+		# that compiles it shows a wrong pin. The full ISO always compiles it.
+		if [ "$variant$iso_suffix" = determinate-cli-offline-slim ] && ! tools/test-drv-identity.sh; then
 			failed+=("$variant")
 			continue
 		fi
