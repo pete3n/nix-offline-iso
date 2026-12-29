@@ -12,15 +12,9 @@ let
   bake = shared.mkFlakeTargetBake {
     inherit system targetFlake;
     variantName = "determinate-cli-offline";
-    # A Determinate target installs a committed disko config as it is:
-    # offline-install skips nixos-generate-config, so nothing rebuilds at
-    # install time. Offline rebuilds after the install are the target's own
-    # job: it must keep the build tools its changes need in its own closure
-    # (see README).
-    supportHardwareChanges = false;
   };
 
-  installer = nixpkgs.lib.nixosSystem {
+  slimInstaller = nixpkgs.lib.nixosSystem {
     inherit system;
     modules = [
       # Determinate Nix in the live installer: replaces nix-daemon with
@@ -44,8 +38,13 @@ let
       })
     ];
   };
+
+  configs = {
+    flake = shared.withBuildGraph bake.targetToplevel slimInstaller;
+    flake-slim = slimInstaller;
+  };
 in
 {
-  configs.flake = installer;
-  isos.flake = installer.config.system.build.isoImage;
+  inherit configs;
+  isos = builtins.mapAttrs (_shape: installer: installer.config.system.build.isoImage) configs;
 }

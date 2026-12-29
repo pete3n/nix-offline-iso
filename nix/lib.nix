@@ -122,16 +122,30 @@ rec {
         storeContents = [ config.system.build.toplevel ] ++ extraStoreContents;
       in
       {
-        options.offlineInstaller.buildInputs = lib.mkOption {
-          type = lib.types.listOf lib.types.raw;
-          description = "Store paths that the installers keep on the target for offline rebuilds.";
+        options.offlineInstaller = {
+          buildInputs = lib.mkOption {
+            type = lib.types.listOf lib.types.raw;
+            description = "Store paths that the installers keep on the target for offline rebuilds.";
+          };
+          buildGraph = lib.mkOption {
+            type = lib.types.listOf lib.types.raw;
+            default = [ ];
+            description = "Derivations whose whole build graph the installers also keep, if the disk has room.";
+          };
         };
 
         config = {
           offlineInstaller = { inherit buildInputs; };
-          # This one store path refers to all of the inputs, so the ISO carries
-          # them and one garbage collector root on the target protects them.
+          # Each of these is one store path that refers to everything it lists, so
+          # the ISO carries all of that, and one garbage collector root on the
+          # target protects it. The second list is for a disk with no room for the
+          # first.
           environment.etc."offline-build-inputs".source =
+            pkgs.closureInfo {
+              rootPaths = config.offlineInstaller.buildInputs ++ config.offlineInstaller.buildGraph;
+            }
+            + "/store-paths";
+          environment.etc."offline-rebuild-inputs".source =
             pkgs.closureInfo { rootPaths = config.offlineInstaller.buildInputs; } + "/store-paths";
           environment.systemPackages = [
             (pkgs.writeShellApplication {
@@ -373,12 +387,13 @@ rec {
   # system. It adds many gigabytes to both, so each variant also offers a slim
   # ISO without it, for quick tests.
   # Nix bakes all of the graph or none: one output that no cache publishes and
-  # that cannot be rebuilt makes the ISO unbuildable. Determinate targets have
-  # such outputs.
+  # that cannot be rebuilt makes the ISO unbuildable. No cache publishes
+  # Determinate Nix's debug symbols, so a Determinate target compiles Determinate
+  # Nix, whose sources the builder must be able to fetch from GitHub.
   withBuildGraph =
     targetToplevel: slimInstaller:
     slimInstaller.extendModules {
-      modules = [ { offlineInstaller.buildInputs = [ targetToplevel.drvPath ]; } ];
+      modules = [ { offlineInstaller.buildGraph = [ targetToplevel.drvPath ]; } ];
     };
 
   # The flake-target bake: everything an offline flake install needs in the
@@ -391,10 +406,6 @@ rec {
       system,
       targetFlake,
       variantName,
-      # Let the install rebuild the target for the machine that it runs on.
-      # Turn this off for a target that installs its committed configuration
-      # as it is.
-      supportHardwareChanges ? true,
     }:
     let
       pkgs = nixpkgs.legacyPackages.${system};
@@ -557,7 +568,6 @@ rec {
       ++ diskoStoreContents;
       # Every flake input's source, so the baked path-pinned lock resolves
       # entirely from the store offline, plus the inputs of a rebuild.
-      buildInputs =
-        inputSources ++ nixpkgs.lib.optionals supportHardwareChanges (mkHardwareChangeInputs targetConfig);
+      buildInputs = inputSources ++ mkHardwareChangeInputs targetConfig;
     };
 }

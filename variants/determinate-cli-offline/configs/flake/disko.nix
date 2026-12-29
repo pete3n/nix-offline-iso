@@ -1,8 +1,7 @@
 # The disk layout that offline-install creates. It ERASES the declared device.
 #
-# This ISO cannot rebuild anything at install time, so the layout must be part
-# of the configuration that the ISO bakes. Set `device` to your machine's disk
-# before you build the ISO.
+# Set `device` to your machine's disk before you build the ISO, or edit it in
+# /tmp/nix-cfg before you install.
 {
   disko.devices.disk.main = {
     # The name of a virtual machine's disk. Physical machines rarely have it,
