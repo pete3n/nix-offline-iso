@@ -169,7 +169,7 @@ if [ "$loopback" -eq 1 ]; then
 		bad "re-run duplicated or mangled the substituters line"
 	fi
 
-	# Builder prefill (ADR 0009): a baked /etc-equivalent installer-prefills
+	# Builder prefill: a baked /etc-equivalent installer-prefills
 	# file replaces the prompt's default, and an empty (Enter) answer accepts
 	# it.
 	sb="$sandbox/ps-prefill"
@@ -191,7 +191,7 @@ if [ "$loopback" -eq 1 ]; then
 		-- ps_run "$sb" "$mock_url"
 
 	# An accepted prefill still passes through the Reachability probe — a
-	# prefill may never weaken the gate (ADR 0009). If acceptance ever
+	# prefill may never weaken the gate. If acceptance ever
 	# short-circuits the probe, this unreachable prefill would succeed.
 	sb="$sandbox/ps-prefill-gated"
 	mkdir -p "$sb"
@@ -232,7 +232,7 @@ fi
 
 # Producer/consumer drift tripwires: the iso.nix bakes and the script read
 # must agree on the file name and key, and builderPrefills must stay the
-# single getEnv read point (ADR 0009). Textual on purpose — a full closure
+# single getEnv read point. Textual on purpose — a full closure
 # needs a NixOS eval, which this harness excludes by design.
 for producer in variants/determinate-cli-proxied/iso.nix variants/nixos-graphical-proxied/iso.nix; do
 	if grep -q '"installer-prefills"' "$repo/$producer" \
@@ -257,8 +257,8 @@ else
 fi
 
 # Telemetry policy tripwire: both determinate installers must carry the
-# DETSYS_IDS_TELEMETRY disable (offline: zero network attempts, ADR 0007
-# amendment; proxied: unreachable endpoints). Runtime policy, not a prefill.
+# DETSYS_IDS_TELEMETRY disable (offline: zero network attempts;
+# proxied: unreachable endpoints). Runtime policy, not a prefill.
 if grep -q 'DETSYS_IDS_TELEMETRY' "$repo/nix/lib.nix"; then
 	ok "policy: shared telemetry-off module sets DETSYS_IDS_TELEMETRY"
 else
@@ -401,11 +401,19 @@ if command -v nix >/dev/null 2>&1; then
 	# proving the decision chain order.
 	run_case "pin match: match proceeds to the mount gate" 1 "Nothing is mounted" \
 		-- pi_run "$sb" --config "$cfg" --root "$sandbox/not-a-mountpoint"
+
+	# With --disk, a config that does not evaluate must stop before the prompt.
+	sb="$sandbox/pi-broken-config"
+	mkurl "$sb"
+	cfg="$sandbox/cfg-broken"
+	write_lockless "$cfg"
+	run_case "install: --disk refuses a config that does not evaluate" 1 "No disk was changed" \
+		--stdin "no" -- pi_run "$sb" --config "$cfg" --disk "$sandbox/no-such-disk"
 else
 	echo "skip - nix unavailable: skipping the Pin match cases"
 fi
 
-# ---- Flake-ref install cases (ADR 0010) -------------------------------------
+# ---- Flake-ref install cases ------------------------------------------------
 sb="$sandbox/pi-conflict"
 mkdir -p "$sb"
 run_case "flake-ref: --flake and --config conflict" 1 "conflict" \

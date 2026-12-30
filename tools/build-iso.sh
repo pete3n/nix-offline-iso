@@ -66,16 +66,19 @@ if [ -r "$repo/.env" ]; then
 	# Read .env in a scrubbed environment so a stray ISO_* exported in the
 	# builder's shell can never masquerade as (or leak alongside) the file's
 	# values. .env must be static KEY=VALUE lines. It cannot reference shell
-	# variables. The two known keys come back one per line.
-	# shellcheck disable=2016
-	mapfile -t env_values < <(env -i PATH="$PATH" bash -c '
-    set -a
-    . "$1"
-    set +a
-    printf "%s\n%s\n" "${ISO_CACHE_URL:-}" "${ISO_INPUT_OVERRIDES:-}"
-  ' _ "$repo/.env")
-	iso_cache_url="${env_values[0]:-}"
-	iso_input_overrides="${env_values[1]:-}"
+	# variables.
+	read_env_key() {
+		# The inner shell expands this script, not the outer one.
+		# shellcheck disable=2016
+		env -i PATH="$PATH" bash -c '. "$1" || exit 1; printf "%s" "${!2:-}"' _ "$repo/.env" "$1"
+	}
+	if ! iso_cache_url="$(read_env_key ISO_CACHE_URL)" \
+		|| ! iso_input_overrides="$(read_env_key ISO_INPUT_OVERRIDES)"; then
+		echo "build-iso: could not read $repo/.env (above)." >&2
+		exit 1
+	fi
+	# A long list of overrides may span several lines.
+	iso_input_overrides="${iso_input_overrides//$'\n'/ }"
 
 	# Export exactly what .env declared for nix's --impure getEnv. An unset key
 	# is unset for the build too, even if the ambient shell exported it.

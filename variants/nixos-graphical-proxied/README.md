@@ -1,9 +1,7 @@
 # NixOS Proxied-Install ISO Builder
 
-> Variant documentation for `nixos-graphical-proxied`, carried over from its pre-flatten
-> branch. Paths like `configs/flake/` mean this directory's `configs/`;
-> build commands may be stale — the authoritative output name is
-> `nix build .#installer-iso-nixos-graphical-proxied` (see the repo README).
+> `configs/` means this directory's `configs/`. Other paths start at the top of
+> the repository.
 
 Builds an ISO of the **NixOS graphical installer** (Calamares, GNOME)
 for networks whose only route to the internet is a proxy-cache.
@@ -15,9 +13,7 @@ for networks whose only route to the internet is a proxy-cache.
 2. Build the ISO:
 
 ```
-nix build .#iso.proxy-x86_64-linux
-```
-```
+nix build .#installer-iso-nixos-graphical-proxied
 ```
 
 3. Write the ISO to disk with `dd` or equivalent tool.
@@ -71,9 +67,10 @@ the install.
 ## Layout
 
 ```
-flake.nix                     ISO builder + overlay (cacheUrlDefault lives here)
+variants/nixos-graphical-proxied/iso.nix
+                              ISO builder + overlay (cacheUrlDefault lives here)
 calamares/
-  welcome.conf                replaces upstream's (internet requirement removed)
+  welcome-proxied.conf        replaces upstream's (internet requirement removed)
   locale.conf                 replaces upstream's (geoip removed)
   proxy-screen.py             the Proxy screen (GTK dialog + --apply root helper)
   proxy-screen-launch.in      launcher template: screen gates, then stock Exec
@@ -81,7 +78,4 @@ calamares/
 tools/
   test-overlay.sh             overlay simulation + injection tests
   test-proxy-screen.sh        Proxy screen logic tests
-CONTEXT.md                    this branch's language (Cache proxy, Cache URL, …)
-docs/adr/                     decisions (0002: dialog, not a Calamares viewstep)
-docs/plan.md                  implementation plan (host-side verification pending)
 ```

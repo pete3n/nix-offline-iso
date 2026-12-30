@@ -3,7 +3,7 @@
 # path-pinned lock; Calamares' nixos module is injected with config-copy.py
 # to install the pre-built system) and the channels target (a plain
 # configuration.nix). Ported from the nixos-26.05-graphical branch's flake; the
-# flake-target bake is the determinate line's newer copy (ADR 0008).
+# flake-target bake is the determinate line's newer copy.
 {
   nixpkgs,
   targetFlake,

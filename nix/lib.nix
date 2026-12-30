@@ -13,7 +13,7 @@ rec {
   ];
   forAllSystems = nixpkgs.lib.genAttrs systems;
 
-  # Builder prefills (ADR 0009): the single point where builder-supplied
+  # Builder prefills: the single point where builder-supplied
   # environment reaches evaluation. Under pure eval getEnv returns "", so a
   # plain `nix build` sees every prefill as null and each consumer keeps its
   # tracked default; tools/build-iso.sh sources .env and builds with
@@ -49,17 +49,15 @@ rec {
 
   # Silence Determinate's telemetry/crash reporting (Sentry, IDS) in the
   # live installer, shared by both determinate products: the offline
-  # contract's bar is zero network ATTEMPTS (ADR 0007's residual, closed by
-  # this knob), and on the proxied contract the reporting endpoints are
-  # unreachable by construction — best case noise, worst case a hang in
-  # the crash path. Repo policy, deliberately NOT a Builder prefill (ADR
-  # 0009): its correct value is the same for every builder. Both settings
+  # contract's bar is zero network ATTEMPTS, and on the proxied contract the
+  # reporting endpoints are unreachable by construction — best case noise, worst case a hang in
+  # the crash path. Repo policy, deliberately NOT a Builder prefill:
+  # its correct value is the same for every builder. Both settings
   # are needed: environment.variables covers login shells and the nix
   # client; determinate-nixd runs as nix-daemon.service, which reads no
   # shell profile. Runtime-only — as of Determinate 3.18 sentry-native is
-  # linked into the closure regardless (a substitution concern, tracked in
-  # docs/proxied/appliance-requirements.md). Installer-only either way:
-  # Targets declare their own (installed == evaluated == committed).
+  # linked into the closure regardless (a substitution concern).
+  # Installer-only either way: Targets declare their own (installed == evaluated == committed).
   determinateTelemetryOff = {
     environment.variables.DETSYS_IDS_TELEMETRY = "disabled";
     systemd.services.nix-daemon.environment.DETSYS_IDS_TELEMETRY = "disabled";
@@ -262,8 +260,8 @@ rec {
 
           	1. Partition and mount your target at /mnt
           		- For help with partitioning commands run: partition-help
-          		- Let the installer auto-partition a basic Linux layout 
-          		 (EFI, swap, root partition) with: sudo offline-install --disk /dev/sdX
+          		- Let the installer auto-partition a basic Linux layout
+          		 (EFI and root, no swap) with: sudo offline-install --disk /dev/sdX
           		- If disko has been configured, just run: sudo offline-install --host <name>
 
           	2. Edit /tmp/nix-cfg/configuration.nix if needed (e.g. for LUKS device)
