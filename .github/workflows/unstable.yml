@@ -1,6 +1,6 @@
 # An early warning for breakage in NixOS unstable. This moves the locks to
 # the newest unstable inside the runner, then repeats the light checks. It
-# commits nothing: main keeps its last tested locks (ADR 0011).
+# commits nothing: main keeps its last tested locks.
 #
 # GitHub runs schedules only from the default branch, so the release branches
 # may carry this file without effect. A failed run emails the person who last

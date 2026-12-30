@@ -99,6 +99,7 @@ run_suite "proxied-install" "$script_dir/test-proxied-install.sh"
 run_suite "vm-traffic" "$script_dir/test-vm-traffic.sh"
 run_suite "cache-proxy" "$script_dir/test-cache-proxy.sh"
 run_suite "graphical-install" "$script_dir/test-graphical-install.sh"
+run_suite "config-copy" "$script_dir/test-config-copy.sh"
 
 if [ -n "$calamares_src" ]; then
 	run_suite "overlay" "$script_dir/test-overlay.sh" "$calamares_src"
@@ -111,7 +112,7 @@ run_suite "flake-subdir" "$script_dir/test-flake-subdir.sh"
 
 # ── Offline-rebuild probes: one per variant that bakes a target flake ──
 # The channels-shaped configs and the proxied variants have no probe: the
-# former are not flakes, the latter deliberately bake no target (ADR 0003).
+# former are not flakes, the latter deliberately bake no target.
 offline_flake_variants="determinate-cli-offline nixos-cli-offline nixos-graphical-offline"
 for variant in $offline_flake_variants; do
 	if [ "$allow_network" -eq 1 ]; then

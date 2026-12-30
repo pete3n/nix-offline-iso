@@ -105,9 +105,9 @@
                     pass
             _offline_attr = (
                 _offline_etc
-                + "#nixosConfigurations."
+                + '#nixosConfigurations."'
                 + _offline_attr_name
-                + ".config.system.build.toplevel"
+                + '".config.system.build.toplevel'
             )
             _offline_build = subprocess.run(
                 [
@@ -138,7 +138,8 @@
                     _offline_nodes = json.load(_offline_lock_file).get("nodes", {})
                 for _offline_node in _offline_nodes.values():
                     _offline_locked = _offline_node.get("locked", {})
-                    if _offline_locked.get("type") == "path" and _offline_locked.get("path"):
+                    # A relative path input lives in the copied tree, not the store.
+                    if _offline_locked.get("type") == "path" and _offline_locked.get("path", "").startswith("/"):
                         _offline_src_paths.append(_offline_locked["path"])
             except (OSError, ValueError) as _offline_err:
                 return (

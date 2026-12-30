@@ -1,6 +1,6 @@
 # determinate-cli-offline: minimal console installer, Determinate Nix on
 # both the Installer and the Target, zero network attempts at install time.
-# Ported from the nixos-26.05-cli-determinate branch's flake (ADR 0007).
+# Ported from the nixos-26.05-cli-determinate branch's flake.
 {
   nixpkgs,
   determinate,
@@ -23,7 +23,7 @@ let
       determinate.nixosModules.default
       shared.offlineNixModule
       # Zero network ATTEMPTS: silence Determinate's telemetry/crash
-      # reporting too — the knob ADR 0007's residual was missing (amended).
+      # reporting too.
       shared.determinateTelemetryOff
       (shared.mkOfflineCliInstallerModule {
         # fh (the FlakeHub CLI) ships only on the determinate flavor.

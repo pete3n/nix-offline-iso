@@ -40,7 +40,7 @@ Usage: proxied-install [--disk /dev/DEVICE] [--host NAME] [--root DIR]
                    disk to catch storage that silently loses writes).
   --config DIR     The Flake target to install (default /tmp/nix-cfg — where
                    the MOTD flow clones your Config repo).
-  --flake REF      Flake-ref install (see CONTEXT.md): build the committed
+  --flake REF      Flake-ref install: build the committed
                    rev straight from a flake reference to your Config repo
                    (e.g. 'git+ssh://git.lan/srv/git/nix.git'), cloning
                    nothing. The ref must already commit this host's hardware
@@ -112,6 +112,12 @@ fi
 if [ -z "$TEST_PREFIX" ] && [ "$(id -u)" -ne 0 ]; then
 	echo "proxied-install must run as root (try: sudo proxied-install ...)" >&2
 	exit 1
+fi
+
+# Partition names follow the kernel's device name, so resolve links such as
+# /dev/disk/by-id/... first.
+if [ -n "$DISK" ]; then
+	DISK="$(readlink -f "$DISK")"
 fi
 
 # The proxied install's check: no declared cache URL, no install. proxy-setup
@@ -302,6 +308,7 @@ daemon_warned=0
 echo ">> Evaluating nixosConfigurations.$HOST (full config evaluation, this"
 echo "   can take minutes, and the first run fetches inputs through the"
 echo "   cache proxy; no output is normal)..."
+eval_errors="$(mktemp)"
 eval_json="$(nix eval --json "${lock_flags[@]}" \
 	"$src#nixosConfigurations.\"$HOST\".config" \
 	--apply 'cfg: {
@@ -333,12 +340,22 @@ eval_json="$(nix eval --json "${lock_flags[@]}" \
       || (user.openssh.authorizedKeys.keys or [ ]) != [ ]
       || (user.openssh.authorizedKeys.keyFiles or [ ]) != [ ]
     ) (builtins.attrValues (cfg.users.users or { }));
-  }' 2>/dev/null || true)"
+  }' 2>"$eval_errors" || true)"
 # The device list disko will wipe, extracted from the JSON without jq
 # (space-separated; empty when unknown).
 disko_devices="$(printf '%s' "$eval_json" \
 	| grep -o '"diskoDevices":\[[^]]*\]' \
 	| sed 's/.*\[//; s/\]//; s/"//g; s/,/ /g' || true)"
+if [ -z "$eval_json" ] && [ -n "$DISK" ]; then
+	# The build would fail on the same error, but only after the disk is erased.
+	echo "ERROR: nixosConfigurations.$HOST in $src does not evaluate:" >&2
+	sed 's/^/  /' "$eval_errors" >&2
+	echo "No disk was changed. Fix the configuration, or name another one with" >&2
+	echo "--host, then re-run." >&2
+	rm -f "$eval_errors"
+	exit 1
+fi
+rm -f "$eval_errors"
 if [ -z "$eval_json" ]; then
 	echo ">> note: could not evaluate the config here; skipping the disko and"
 	echo "   substituter pre-flight checks (the build below will surface real"

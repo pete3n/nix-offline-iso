@@ -1,11 +1,9 @@
 # NixOS Proxied-Install ISO (Determinate Nix, minimal CLI installer)
 
-> Variant documentation for `determinate-cli-proxied`, carried over from its pre-flatten
-> branch. Paths like `configs/flake/` mean this directory's `configs/`;
-> build commands may be stale — the authoritative output name is
-> `nix build .#installer-iso-determinate-cli-proxied` (see the repo README).
+> `configs/` means this directory's `configs/`. Other paths start at the top of
+> the repository.
 
-Builds an minimal CLI installer with Determinate Nix for networks whose only
+Builds a minimal CLI installer with Determinate Nix for networks whose only
 route to the internet is a proxy-cache.
 
 ## Usage
@@ -15,7 +13,7 @@ system with plenty of free disk (see below).
 
 2. Build the ISO:
 ```
-nix build .#iso.x86_64-linux
+nix build .#installer-iso-determinate-cli-proxied
 ```
 
 3. Write the ISO to disk with dd or an equivalent tool.
@@ -35,6 +33,9 @@ nix build .#iso.x86_64-linux
 8. **`sudo proxied-install`** builds and installs. Use `--host NAME` if
    your `nixosConfigurations.<name>` isn't `nixos`, `--config DIR` if you
    cloned somewhere other than `/tmp/nix-cfg`.
+
+The live installer accepts SSH logins as `root` with the password `nixos`, so
+install on a network that you trust. This does not affect the installed system.
 
 - **Declare the Cache URL as the target's only substituter.** NixOS appends
   `cache.nixos.org` to a plain list, and the installed system would then still
@@ -57,8 +58,8 @@ nix build .#iso.x86_64-linux
 - **Declare the telemetry opt-out in your Config repo too.** The installer's
   own environment already sets it (the Sentry/IDS endpoints are unreachable
   on the filtered network — disabling stops the attempts), but nothing is
-  ever injected into the Target (installed == evaluated == committed, ADR
-  0003), so the installed system needs it from its own config:
+  ever injected into the Target (installed == evaluated == committed),
+  so the installed system needs it from its own config:
 
   ```nix
   environment.variables.DETSYS_IDS_TELEMETRY = "disabled";
@@ -75,9 +76,7 @@ nothing is cloned, edited, or copied anywhere:
 sudo proxied-install --flake 'git+ssh://git.lan/srv/git/nix.git' --host <name>
 ```
 
-What this mode requires and implies (see
-[`docs/proxied/CONTEXT.md`](../../docs/proxied/CONTEXT.md): Flake-ref
-install, and ADR 0010):
+What this mode requires and implies:
 
 - **The ref must already commit this host's hardware truth** — a
   `hardware-configuration.nix` or a disko layout. There is no
@@ -156,18 +155,15 @@ install, and ADR 0010):
 flake.nix                     thin ISO builder (Determinate live env)
 cli/proxy-setup.sh            Cache-URL probe + live substituter reroute
 cli/proxied-install.sh        console installer (shipped on the ISO)
-cli/partition-help.txt        manual partitioning cheat-sheet (`partition-help`)
+cli/partition-help-proxied.txt  manual partitioning cheat-sheet (`partition-help`)
 tools/test-proxied-install.sh component test (mock appliance)
-docs/appliance-requirements.md  what the Cache proxy must additionally serve
-docs/adr/0003-*.md            why this ISO bakes nothing and owns no URLs
-docs/plan.md                  the implementation plan this branch followed
 ```
 
 ## Manual partitioning (encrypted root + swap)
 
 `proxied-install --disk` only makes a simple unencrypted layout. For an
 encrypted install, partition by hand first — run **`partition-help`** at the
-console (or read [`cli/partition-help.txt`](cli/partition-help.txt)) for a
+console (or read [`cli/partition-help-proxied.txt`](../../cli/partition-help-proxied.txt)) for a
 worked LUKS2 + LVM example.
 
 `proxied-install` runs `nixos-generate-config`, which auto-detects

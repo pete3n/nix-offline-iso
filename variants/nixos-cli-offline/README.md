@@ -1,9 +1,7 @@
 # NixOS Offline ISO Builder (minimal CLI installer)
 
-> Variant documentation for `nixos-cli-offline`, carried over from its pre-flatten
-> branch. Paths like `configs/flake/` mean this directory's `configs/`;
-> build commands may be stale — the authoritative output name is
-> `nix build .#installer-iso-nixos-cli-offline` (see the repo README).
+> `configs/` means this directory's `configs/`. Other paths start at the top of
+> the repository.
 
 Build offline ISO images of a **minimal, console-based** NixOS installer that
 include a user-provided system configuration that can be installed with **no
@@ -25,21 +23,27 @@ Two install types are supported:
    The ISO carries what common hardware needs (see
    [Supported hardware](#supported-hardware)). For anything else, replace the
    template with the configuration generated on the target machine.
-3. For a flake target, the `nixosConfigurations.<name>` attribute must match the
-   installer hostname (default `nixos`) or the `--host NAME` you pass to
-   `offline-install`.
+3. For a flake target, the installer picks the `nixosConfigurations.<name>`
+   attribute itself: the one named `nixos`, or the sole one. The ISO bakes
+   that same attribute. Use `--host NAME` with `offline-install` to name one
+   yourself.
 4. Build:
 
 ```
 # channels target
-nix build .#iso.channels-x86_64-linux
+nix build .#installer-iso-nixos-cli-offline-channels
 
 # flake target
-nix build .#iso.flake-x86_64-linux
+nix build .#installer-iso-nixos-cli-offline
 ```
 
 5. Write the ISO to disk with `dd` or an equivalent tool.
 6. Boot the target and follow the instructions from the console.
+
+The example configurations and the `--disk` layout need UEFI firmware.
+
+The live installer accepts SSH logins as `root` with the password `nixos`, so
+install on a network that you trust. This does not affect the installed system.
 
 ## How it works
 
@@ -103,8 +107,8 @@ The channels ISOs come in the same two forms (`-channels` and `-channels-slim`).
 The installer copies the ISO's build inputs to the target, because an offline
 machine cannot fetch them later. From a full ISO this takes tens of gigabytes of
 disk space. If they do not fit, the installer warns you and copies only what a
-configuration change needs (about 1 GB). That system cannot compile packages. `offline-install --no-build-inputs`
-skips the copy.
+configuration change needs (about 1 GB). That system cannot compile packages.
+`offline-install --no-build-inputs` skips the copy.
 
 The link `/nix/var/nix/gcroots/offline-build-inputs` protects them from garbage
 collection. To free the space, delete that link and run `nix-collect-garbage`.
@@ -127,8 +131,8 @@ configs/
 
 `offline-install --disk` only makes a simple unencrypted layout. For an
 encrypted install, manually partition and then run `offline-install`.  
-Run **`partition-help`** at the console (or read [`cli/partition-help.txt`](cli/partition-help.txt))
-to view example instructions for partitioning, formatating, and created LUKS 
+Run **`partition-help`** at the console (or read [`cli/partition-help.txt`](../../cli/partition-help.txt))
+to view example instructions for partitioning, formatting and creating LUKS
 encrypted volumes.
 
 `offline-install` runs `nixos-generate-config`, which auto-detects the
@@ -183,8 +187,7 @@ Offline flake installs require several workarounds (see
 
 2. **Build offline** in the live installer store, then pass the finished path to
    `nixos-install --system`, which just copies the closure to the target. The
-   installer hostname (or `--host`) must match a `nixosConfigurations.<name>`
-   attribute in the flake. The ISO bakes exactly one config's closure: the entry
+   ISO bakes exactly one config's closure: the entry
    named `nixos`, or the sole entry if there is only one.
 
 3. **Bake the inputs** into the closure. The ISO store carries the target
