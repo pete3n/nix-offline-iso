@@ -1,21 +1,72 @@
-# NixOS Offline ISO Builder
+# NixOS Offline ISO Builder - Graphical Calamares Variant
 
-> `configs/` means this directory's `configs/`. Other paths start at the top of
-> the repository.
-
-Build offline ISO images of the NixOS Calamares installer that include a
-user-provided system configuration that can be installed with **no network connection**, 
-by including all of its dependencies in the ISO's Nix store.
+This variant builds offline ISO images of the NixOS Calamares installer with
+a customizable system configuration that can be installed with **no network
+connection**, by including all of its dependencies in the ISO's Nix store.
 
 Two install types are supported:
 
 - **channels** - a plain `configuration.nix` (tracks a NixOS channel, no flake)
 - **flake** - a `flake.nix` (installed offline; see [Flake offline support](#flake-offline-support))
 
-## Usage
+Both installers require Nix to be installed with flakes enabled (even if you are
+creating a channels installer).
 
-1. [Install Nix](https://nixos.org/download) with flakes enabled on an online
-   system with plenty of free disk (see below).
+## Channels Installer ISO Build
+
+The configuration for this installation is located in:
+  `configs/channels/configuration.nix`
+Relative to this readme file.
+
+By default the installer only configures some basic system settings, and provides
+the build dependencies that the system will need to rebuild itself offline.
+
+This can be customized to your needs by editing the configuration.nix. For example,
+to install the xfce desktop environment you could add:
+
+```nix
+    services.xserver.enable = true;
+    services.xserver.desktopManager.xfce.enable = true;
+    services.xserver.displayManager.lightdm.enable = true;
+```
+
+At a minimum you will want to modify the user configuration from its default:
+```nix
+  # TODO: Change user credentials
+  users.users.root.initialPassword = "test";
+  users.users.tester = {
+    isNormalUser = true;
+    initialPassword = "test";
+    extraGroups = [
+      "wheel"
+      "networkmanager"
+    ];
+  };
+```
+
+Create a password hash with:
+```sh
+  nix --extra-experimental-features 'nix-command flakes' run nixpkgs#mkpasswd -- -m yescrypt
+```
+
+Then modify the user config with your user and password hash, groups, etc:
+
+```nix
+
+    users.users.alice = {
+      isNormalUser = true;
+      hashedPassword = "$y$j9T$KtHgbmSKcwCUiRvSKP9ga1$FcpbbdO8BH2M7y7KJfJIcTS6NoZ8kyUMYt/0bNLuEh2";
+      extraGroups = [
+        "wheel"
+        "networkmanager"
+      ];
+    };
+```
+
+  Then build as before, with no commit needed:
+  nix --extra-experimental-features 'nix-command flakes' \
+    build .#installer-iso-nixos-graphical-offline-channels
+
 2. Put your system config in either `configs/channels/` or `configs/flake/`.
    Keep the provided `hardware-configuration.nix` template. It is needed to build 
    the ISO closure and is overwritten by the real hardware scan at install time. 

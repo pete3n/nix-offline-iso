@@ -18,13 +18,14 @@
   time.timeZone = "America/New_York";
   i18n.defaultLocale = "en_US.UTF-8";
 
+	# TODO: Remove or change ssh configuration
   services.openssh = {
     enable = true;
     settings.PermitRootLogin = "yes";
     settings.PasswordAuthentication = true;
   };
 
-  # Test credentials only.
+  # TODO: Change user credentials
   users.users.root.initialPassword = "test";
   users.users.tester = {
     isNormalUser = true;
