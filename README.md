@@ -1,36 +1,50 @@
-# nix-offline-iso
+# NixOS Offline ISO Build Tools
 
 [![checks](https://github.com/pete3n/nix-offline-iso/actions/workflows/checks.yml/badge.svg)](https://github.com/pete3n/nix-offline-iso/actions/workflows/checks.yml)
 
-This repo provides [NixOS](https://nixos.org) ISO builders for offline and proxied networks.
-The offline installation ISOs save every dependency in the ISO's store, and 
-proxied installs source flake inputs through a reverse-proxy / Nix binary cache 
-server. The CLI installers come with community Nix or with
-[Determinate Nix](https://determinate.systems). The graphical ones use community
-Nix.
+This repo provides tools to build [NixOS](https://nixos.org) ISOs for offline
+and proxied networks that have restricted internet access.
+
+I created this project because I had systems that could not be connected to the
+internet or could only connect through a restrictive proxy server that I wanted
+to install and use NixOS on. I could not find tooling that made this process easy,
+so I created my own.
+
+## Versioning
+
+This repo currently has three branches:
+
+- main: tracks NixOS unstable
+- nixos-26.11: tracks NixOS stable (26.11)
+- nixos-26.05: deprecated - no longer supported
 
 ## Installers
 
+There are several installer variants for different use cases:
 
 | Variant | Nix | Installer Interface | Network |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | nixos-cli-offline | Nixos.org | CLI + script | Completely offline |
 | nixos-graphical-offline | Nixos.org | Gnome + Calamares | Completely offline |
 | nixos-graphical-proxied | Nixos.org | Gnome + Calamares | Reverse-proxy |
 | determinate-cli-offline | Determinate | CLI + script | Completely offline |
 | determinate-cli-proxied | Determinate | CLI + script | Reverse-proxy |
 
+The offline installation ISOs save every dependency in the ISO's Nix store, while
+the proxied installation ISOs source inputs through a reverse-proxy server. The
+graphical installers provide a modified Calamares installation interface, while
+the CLI installers can use either the official
+[Nix daemon](https://nix.dev/manual/nix/2.26/command-ref/new-cli/nix3-daemon) or
+[Determinate Nix](https://determinate.systems) with some helper scripts to provide
+an easier installation experience.
+
 ## Status
 
-The `checks` badge above shows GitHub's checks: style, evaluation of every ISO,
-and the logic harnesses. GitHub's runners are too small to build the offline
-ISOs, so the table shows x86_64 results that `checks/run build`,
-`checks/run boot` and `checks/run install` record on a maintainer's machine. A
-result turns **stale** when the ISO's sources change after the test. The files in `checks/status/`
-give each result's date and nixpkgs commit.
+GitHub's free runners are too small to build the offline ISOs for CI/CD workflows,
+so I run all tests on my own dev systems. Currently I am only testing on x86_64-Linux.
 
 | ISO | Build | Boot | Install | Offline rebuild |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | nixos-cli-offline | ![build](checks/status/nixos-cli-offline-build.svg) | ![boot](checks/status/nixos-cli-offline-boot.svg) | ![install](checks/status/nixos-cli-offline-install.svg) | ![rebuild](checks/status/nixos-cli-offline-rebuild.svg) |
 | nixos-cli-offline-channels | ![build](checks/status/nixos-cli-offline-channels-build.svg) | ![boot](checks/status/nixos-cli-offline-channels-boot.svg) | ![install](checks/status/nixos-cli-offline-channels-install.svg) | ![rebuild](checks/status/nixos-cli-offline-channels-rebuild.svg) |
 | nixos-graphical-offline | ![build](checks/status/nixos-graphical-offline-build.svg) | ![boot](checks/status/nixos-graphical-offline-boot.svg) | ![install](checks/status/nixos-graphical-offline-install.svg) | ![rebuild](checks/status/nixos-graphical-offline-rebuild.svg) |
@@ -39,66 +53,44 @@ give each result's date and nixpkgs commit.
 | determinate-cli-offline | ![build](checks/status/determinate-cli-offline-build.svg) | ![boot](checks/status/determinate-cli-offline-boot.svg) | ![install](checks/status/determinate-cli-offline-install.svg) | ![rebuild](checks/status/determinate-cli-offline-rebuild.svg) |
 | determinate-cli-proxied | ![build](checks/status/determinate-cli-proxied-build.svg) | ![boot](checks/status/determinate-cli-proxied-boot.svg) | ![install](checks/status/determinate-cli-proxied-install.svg) | n/a |
 
-## Intent
-
-Pick an installer by what the network can reach at install time:
-
-- **`determinate-cli-offline`**: for the infrastructure the rest of a
-  network depends on, such as its cache proxy, its forge or its identity
-  server. These hosts must install and reinstall while the network is down,
-  so the ISO carries everything the install needs. Build it on any machine
-  that can fetch the target's inputs: an internet-connected builder outside
-  the network if the network is gone, or a builder inside it through its
-  proxy (a proxy that serves only binary caches limits you to the slim ISO; see
-  its README).
-- **`determinate-cli-proxied`**: for every other host, once a cache proxy
-  exists. The ISO bakes nothing; the install fetches through the proxy, so
-  the ISO stays small and can be built from inside the network.
-- **`nixos-*`**: general-purpose installers on community NixOS, offline and
-  proxied, CLI and graphical. They are maintained alongside the Determinate
-  products for anyone who wants the stock ecosystem or a graphical
-  installer.
-
-
 ## Usage
-Build an ISO with `./tools/build-iso.sh <variant>`, which also reads `.env`, or
-with `nix build`:
 
-```
+You can build an offline ISO with:
+
+```sh
 nix build .#installer-iso-<variant>          # e.g. installer-iso-determinate-cli-offline
 nix build .#installer-iso-nixos-cli-offline-channels    # channels-target shape (nixos-*-offline only)
 ```
 
-
 Each `*-offline` ISO also has a much smaller `-slim` form, such as
-`installer-iso-nixos-cli-offline-slim`. It cannot compile a changed package
-during an offline install, so use the full ISO for real systems.
+`installer-iso-nixos-cli-offline-slim`. However, the slim ISOs do not provide build
+dependencies, so they are not suitable if you need to rebuild the installed system
+offline.
 
 Per-variant usage is located in `variants/<variant>/README.md`.
 To cross-build for aarch64/x86_64 specify the output arch in the build command:
 
-```
+```sh
 nix build .#packages.aarch64-linux.installer-iso-determinate-cli-proxied
 ```
 
-We evaluate the aarch64 ISOs but do not test installs with them. The example
+I evaluate the aarch64 ISOs but I have not tested installs with them. The example
 targets are x86_64-linux, so an aarch64 offline ISO needs your own aarch64
-target configuration. The build stops with an error if the two architectures
-differ.
+target configuration.
 
 ## Offline vs. Proxy Installers
 
 - **Offline**: the offline installer ISOs bake the target system, the
   packages that a rebuild for other hardware needs, and every flake input's
   source, with the lock repinned to store paths so the install
-  (and later rebuilds for configuration edits on the installed system) 
+  (and later rebuilds for configuration edits on the installed system)
   can be performed on an air-gapped system.
-  The offline variants provide an 
-  example target configuration under `variants/<variant>/configs/`; 
+  The offline variants provide an
+  example target configuration under `variants/<variant>/configs/`;
   replace it with your own configuration, or build with
   `--override-input target-<variant> path:/your/flake` for example:
 
-  ```
+  ```sh
   nix build .#installer-iso-determinate-cli-offline \
   --override-input target-determinate-cli-offline path:/path/to/your/flake
   ```
@@ -109,7 +101,7 @@ differ.
   for example one that reaches shared modules through a relative path input
   (`path:../../lib`). Point the override at the repository with `?dir=`:
 
-  ```
+  ```sh
   nix build .#installer-iso-determinate-cli-offline \
   --override-input target-determinate-cli-offline 'path:/path/to/repo?dir=hosts/myhost'
   ```
@@ -125,19 +117,22 @@ differ.
   only; the graphical installer still expects `flake.nix` at the top of the
   baked config.
 
-- **Proxied**: the ISO bakes nothing and owns no URLs. The target configuration 
+- **Proxied**: the ISO bakes nothing and owns no URLs. The target configuration
   is intended to be provided at install time. This method was specifically designed
-  to use a [private cache proxy](https://nixos.wiki/wiki/FAQ/Private_Cache_Proxy). 
+  to use a [private cache proxy](https://nixos.wiki/wiki/FAQ/Private_Cache_Proxy).
   The URL to this proxy can be configured in the installer.
 
   - **Environment**: The proxied ISOs support reading from a .env file in the
     project root that can pass env vars to the installer. This file currently
     supports setting the default proxy URL with:
-    ```
+
+    ```ini
     ISO_CACHE_URL=http://nix-cache.url.lan
     ```
+
     and re-pinning inputs in the target flake with the proxy URL:
-    ```
+
+    ```ini
     ISO_INPUT_OVERRIDES="determinate=tarball+http://my-nix-cache.lan/flakehub-api/f/pinned/DeterminateSystems/determinate/3.22.0/019fdd2b-320e-7cf1-8321-a350e90231d9/source.tar.gz?narHash=sha256-KV12%2BFdIAecrnrS97IYhDUUotvnwYMrB%2BbXirUMPOdA%3D&rev=c5a93225f633faee482cbd0670e5d6dca0edf9de&revCount=431&lastModified=1786121778"
     ```
 
@@ -154,7 +149,7 @@ differ.
 
 ## Layout
 
-```
+```sh
 flake.nix               # provides the installer-iso-* outputs
 nix/lib.nix             # shared build library (bake logic, modules)
 cli/                    # console installers (offline-install, proxied-install, proxy-setup)
@@ -184,12 +179,12 @@ release. The last two need KVM and test each ISO in an isolated VM:
 Both fail if an offline ISO's live system tries to reach the internet.
 
 Every harness in `tools/` runs quickly without building an ISO:
-`test-offline-install-args.sh` (installer arg safety for disk partitioning), 
+`test-offline-install-args.sh` (installer arg safety for disk partitioning),
 `test-keep-build-inputs.sh` (what the offline installers leave on the target),
 `test-offline-rebuild.sh <variant-configs>` (target config offline rebuild test),
 `test-hardware-change.sh` (offline install on other hardware; copies each ISO's
 store contents, so it needs time and about 20 GB in `$TMPDIR`),
-`test-overlay.sh` / `test-proxy-screen.sh` (proxy URL config test), 
+`test-overlay.sh` / `test-proxy-screen.sh` (proxy URL config test),
 `test-proxied-install.sh`, `test-flake-subdir.sh` (what the bake copies to
 `/iso/nix-cfg` for default and `?dir=` targets), `test-vm-traffic.sh` (the VM
 test's network check), `test-cache-proxy.sh` (the VM test's stand-in proxy),
@@ -199,18 +194,7 @@ test's network check), `test-cache-proxy.sh` (the VM test's stand-in proxy),
 network) dry-runs the `determinate-cli-offline-slim` build and fails if it would
 compile Determinate Nix from source. Only the full ISO should do that.
 
-## Versioning
-
-| Branch | Follows | Support |
-|---|---|---|
-| `main` | `nixos-unstable` | New features and fixes land here first. |
-| `nixos-26.11` | NixOS 26.11 (stable) | Receives fixes and tested lock updates. |
-| `nixos-26.05` | NixOS 26.05 | Frozen: it receives no more changes. |
-
-A plain clone builds unstable installers. For a stable installer, check out the
-release branch:
-
-```
+```sh
 git clone --branch nixos-26.11 https://github.com/pete3n/nix-offline-iso
 ```
 
