@@ -41,12 +41,7 @@
     git
   ];
 
-  # Offline-rebuild dependencies. Carrying the OUTPUTS of these build tools in
-  # the system closure is what lets the installed machine run
-  # `nixos-rebuild switch` for a CONFIG change (a password, an option, a
-  # timezone) with no network: every config change re-runs the small "assembly"
-  # derivations (/etc, users/groups, activation scripts, the toplevel itself),
-  # and these are the tools those derivations run.
+  # Offline-rebuild dependencies.
   environment.etc."nixos/offline-rebuild-deps".text =
     lib.concatMapStringsSep "\n" toString (
       with pkgs;
