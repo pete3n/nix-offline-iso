@@ -21,7 +21,7 @@
 # the build would run (with the same .env, if you build through a proxy).
 # From the repo root:
 #
-#   tools/test-drv-identity.sh [extra build-iso.sh args...]
+#   tools/test-drv-identity.sh [extra build-with-env.sh args...]
 #
 # Extra args pass through, e.g. a production target override:
 #   tools/test-drv-identity.sh \
@@ -32,7 +32,7 @@ cd "$(dirname "$0")/.."
 dry_log=$(mktemp "${TMPDIR:-/tmp}/drv-identity.XXXXXX.log")
 trap 'rm -f "$dry_log"' EXIT
 
-tools/build-iso.sh determinate-cli-offline-slim \
+tools/build-with-env.sh determinate-cli-offline-slim \
 	--option flake-registry '' --option http-connections 5 \
 	--dry-run "$@" >"$dry_log" 2>&1 || {
 	echo "FAIL: dry-run itself errored; tail of output:" >&2

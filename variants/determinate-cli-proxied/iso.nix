@@ -117,7 +117,7 @@ let
       networking.wireless.enable = lib.mkForce false;
       networking.networkmanager.enable = true;
 
-      # Builder prefill: an ISO built through tools/build-iso.sh
+      # Builder prefill: an ISO built through tools/build-with-env.sh
       # may carry the builder's own Cache URL; proxy-setup reads this file
       # for its prompt prefill — and only the prefill, the Reachability
       # probe still gates. Absent on a default build. `cat` it on a live

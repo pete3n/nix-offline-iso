@@ -91,7 +91,7 @@ skip_suite() {
 }
 
 # ── Logic harnesses: fully local, loopback at most, no nix store writes ──
-run_suite "build-iso" "$script_dir/test-build-iso.sh"
+run_suite "build-with-env" "$script_dir/test-build-with-env.sh"
 run_suite "offline-install-args" "$script_dir/test-offline-install-args.sh"
 run_suite "keep-build-inputs" "$script_dir/test-keep-build-inputs.sh"
 run_suite "proxy-screen" "$script_dir/test-proxy-screen.sh"

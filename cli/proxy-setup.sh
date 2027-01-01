@@ -21,7 +21,7 @@ URL_FILE="${URL_FILE:-/run/nix-cache-url}"
 PREFILLS_FILE="${TEST_PREFIX:+$TEST_PREFIX/installer-prefills}"
 PREFILLS_FILE="${PREFILLS_FILE:-/etc/installer-prefills}"
 
-# Builder prefill: an ISO built through tools/build-iso.sh may
+# Builder prefill: an ISO built through tools/build-with-env.sh may
 # bake the builder's own Cache URL; it replaces the prompt's prefill — and
 # only the prefill, the probe below still gates. Parsed, not sourced: the
 # file is data, and a strict read keeps a garbled line from becoming code.

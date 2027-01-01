@@ -13,7 +13,7 @@
 let
   # Prefilled into the Proxy screen's Cache URL field. A Builder prefill
   # replaces the tracked default when the ISO is built through
-  # tools/build-iso.sh with ISO_CACHE_URL set — the prefill only; the
+  # tools/build-with-env.sh with ISO_CACHE_URL set — the prefill only; the
   # screen's Reachability probe still gates.
   cacheUrlDefault =
     if shared.builderPrefills.cacheUrl != null then
