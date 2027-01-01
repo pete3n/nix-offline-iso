@@ -1,17 +1,9 @@
 {
   description = "NixOS installer ISO builder for offline and proxied installs.";
 
-  # Each offline variant's example target is a path-input subflake with its own
-  # committed lock; production ISOs point the input at a private flake instead:
-  #   nix build .#installer-iso-determinate-cli-offline \
-  #     --override-input target-determinate-cli-offline path:/your/flake
-  # The proxied variants deliberately have no target input.
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-26.11";
 
-    # Determinate Nix for the determinate variants' live installers (their
-    # targets get Determinate from their own flake's pin). Pinned to major
-    # version 3, matching what the example target bakes.
     determinate.url = "https://flakehub.com/f/DeterminateSystems/determinate/3";
 
     target-nixos-cli-offline.url = "path:./variants/nixos-cli-offline/configs/flake";
@@ -32,7 +24,7 @@
         builderSource = self.outPath;
       };
 
-      # Instantiate every variant's wiring for one system.
+      # Instantiate ISO variant.
       variantsFor = system: {
         nixos-cli-offline = import ./variants/nixos-cli-offline/iso.nix {
           inherit nixpkgs shared system;
@@ -65,12 +57,6 @@
       };
     in
     {
-      # ISO images: nix build .#installer-iso-<variant>
-      # The nixos-*-offline variants also ship the channels-target shape as
-      # installer-iso-<variant>-channels.
-      # The -slim ISOs of the offline variants leave out the compilers and
-      # sources. They install the same systems, but cannot compile a changed
-      # package offline.
       packages = shared.forAllSystems (
         system:
         let
