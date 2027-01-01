@@ -185,10 +185,10 @@ and home configuration:
   description = "Hyprland workstation that installs from an offline ISO";
 
   inputs = {
-    nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
+    nixpkgs.url = "github:nixos/nixpkgs/nixos-26.11";
 
     home-manager = {
-      url = "github:nix-community/home-manager";
+      url = "github:nix-community/home-manager/release-26.11";
       # Use one nixpkgs for the system and the home, so the ISO carries one set
       # of packages.
       inputs.nixpkgs.follows = "nixpkgs";
@@ -305,7 +305,7 @@ and home configuration:
     ];
   };
 
-  system.stateVersion = "27.05";
+  system.stateVersion = "26.11";
 }
 ```
 
