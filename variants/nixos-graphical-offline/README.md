@@ -8,7 +8,7 @@
 
 This variant builds offline ISO images of the NixOS Calamares installer with
 a customizable system configuration that can be installed with **no network
-connection**, by including all of its dependencies in the ISO's Nix store.
+connection** by including all of its dependencies in the ISO's Nix store.
 
 Two install types are supported:
 
