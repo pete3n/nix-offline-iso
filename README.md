@@ -19,6 +19,13 @@ This repo currently has three branches:
 - nixos-26.11: tracks NixOS stable (26.11)
 - nixos-26.05: deprecated - no longer supported
 
+A plain clone builds unstable installers. For a stable installer, clone the
+release branch:
+
+```sh
+git clone --branch nixos-26.11 https://github.com/pete3n/nix-offline-iso
+```
+
 ## Installers
 
 There are several installer variants for different use cases:
@@ -64,9 +71,10 @@ nix build .#installer-iso-nixos-cli-offline-channels    # channels-target shape 
 ```
 
 Each `*-offline` ISO also has a much smaller `-slim` form, such as
-`installer-iso-nixos-cli-offline-slim`. However, the slim ISOs do not provide build
-dependencies, so they are not suitable if you need to rebuild the installed system
-offline.
+`installer-iso-nixos-cli-offline-slim`. A system installed from a slim ISO can
+still rebuild offline for configuration changes, such as a new user or service.
+However, the slim ISOs do not provide the build dependencies of packages, so they
+are not suitable if you need to patch or compile packages offline.
 
 Per-variant usage is located in `variants/<variant>/README.md`.
 To cross-build for aarch64/x86_64 specify the output arch in the build command:
@@ -143,7 +151,7 @@ target configuration.
     does not reroute its own inputs; a build that must fetch nothing upstream
     needs one override per input path (`determinate/nix`, …).
 
-    The .env file is automatically ingested by the `./tools/build-iso.sh` script
+    The .env file is automatically ingested by the `./tools/build-with-env.sh` script
     and passes them to the ISO build process by building with the --impure flag.
 
     A plain `nix build` ignores `.env` and builds with default values.
@@ -194,10 +202,6 @@ test's network check), `test-cache-proxy.sh` (the VM test's stand-in proxy),
 `test-drv-identity.sh` (needs
 network) dry-runs the `determinate-cli-offline-slim` build and fails if it would
 compile Determinate Nix from source. Only the full ISO should do that.
-
-```sh
-git clone --branch nixos-26.11 https://github.com/pete3n/nix-offline-iso
-```
 
 The locks on `main` hold the last unstable commit that passed every local test,
 so they can trail the channel. Each week, the `unstable` workflow evaluates

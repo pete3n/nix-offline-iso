@@ -18,7 +18,7 @@
   time.timeZone = "America/New_York";
   i18n.defaultLocale = "en_US.UTF-8";
 
-	# TODO: Remove or change ssh configuration
+  # TODO: Remove or change ssh configuration
   services.openssh = {
     enable = true;
     settings.PermitRootLogin = "yes";
