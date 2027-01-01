@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-build-iso — component probe for tools/build-iso.sh.
+# test-build-with-env — component probe for tools/build-with-env.sh.
 #
 # Runs the wrapper against a stub `nix` that prints its argv and the
 # ISO_CACHE_URL it inherited, so every flag-assembly and environment-
@@ -24,9 +24,9 @@ bad() {
 }
 
 # The wrapper derives the repo root from its own location, so give it a
-# private tree: sandbox/tools/build-iso.sh with sandbox/.env alongside.
+# private tree: sandbox/tools/build-with-env.sh with sandbox/.env alongside.
 mkdir -p "$sandbox/tools" "$sandbox/stub"
-cp "$repo/tools/build-iso.sh" "$sandbox/tools/"
+cp "$repo/tools/build-with-env.sh" "$sandbox/tools/"
 cat >"$sandbox/stub/nix" <<'EOF'
 #!/usr/bin/env bash
 echo "NIX-ARGS: $*"
@@ -47,7 +47,7 @@ run_wrapper() {
 	shift
 	status=0
 	out="$(env "${env_pairs[@]}" PATH="$sandbox/stub:$PATH" \
-		"$sandbox/tools/build-iso.sh" "$@" 2>&1)" || status=$?
+		"$sandbox/tools/build-with-env.sh" "$@" 2>&1)" || status=$?
 }
 
 expect() {

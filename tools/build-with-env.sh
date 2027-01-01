@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# build-iso: build an installer ISO, applying .env variables.
+# build-with-env: build an installer ISO, applying .env variables.
 #
-# Usage: tools/build-iso.sh <variant> [extra `nix build` args...]
+# Usage: tools/build-with-env.sh <variant> [extra `nix build` args...]
 #
 # With no .env at the repo root, this is the same as running:
 # `nix build .#installer-iso-<variant>`: pure evaluation, with defaults.
 #
 # With a .env it reads the file IN A CLEAN ENVIRONMENT, validates known values,
-# and build with with the --impure switch, so that nix/lib.nix's builderPrefills
+# and builds with the --impure switch, so that nix/lib.nix's builderPrefills
 # allow-list can read them:
 #
 #   ISO_CACHE_URL       Builder prefill for the proxied variants' cache URL.
@@ -26,7 +26,7 @@ repo="$(dirname "$here")"
 
 usage() {
 	cat <<EOF
-Usage: tools/build-iso.sh <variant> [extra \`nix build\` args...]
+Usage: tools/build-with-env.sh <variant> [extra \`nix build\` args...]
 
 Products (installer-iso-<variant> in flake.nix):
   nixos-cli-offline              nixos-cli-offline-channels
@@ -74,7 +74,7 @@ if [ -r "$repo/.env" ]; then
 	}
 	if ! iso_cache_url="$(read_env_key ISO_CACHE_URL)" \
 		|| ! iso_input_overrides="$(read_env_key ISO_INPUT_OVERRIDES)"; then
-		echo "build-iso: could not read $repo/.env (above)." >&2
+		echo "build-with-env: could not read $repo/.env (above)." >&2
 		exit 1
 	fi
 	# A long list of overrides may span several lines.
@@ -93,7 +93,7 @@ if [ -r "$repo/.env" ]; then
 	# Fail early for invalid values.
 	if [ -n "$iso_cache_url" ]; then
 		if ! printf '%s' "$iso_cache_url" | grep -Eq '^https?://[A-Za-z0-9.:/_-]+$'; then
-			echo "build-iso: ISO_CACHE_URL is not a usable Cache URL: $iso_cache_url" >&2
+			echo "build-with-env: ISO_CACHE_URL is not a usable Cache URL: $iso_cache_url" >&2
 			echo "Expected http(s)://host[:port][/path] with no spaces or quotes." >&2
 			exit 1
 		fi
@@ -106,7 +106,7 @@ if [ -r "$repo/.env" ]; then
 			input_name="${override_pair%%=*}"
 			input_url="${override_pair#*=}"
 			if [ -z "$input_name" ] || [ "$input_name" = "$override_pair" ] || [ -z "$input_url" ]; then
-				echo "build-iso: ISO_INPUT_OVERRIDES entry is not input=url: $override_pair" >&2
+				echo "build-with-env: ISO_INPUT_OVERRIDES entry is not input=url: $override_pair" >&2
 				exit 1
 			fi
 			if printf '%s' "$input_url" | grep -q 'narHash='; then
