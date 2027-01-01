@@ -16,7 +16,7 @@ rec {
   # Builder prefills: the single point where builder-supplied
   # environment reaches evaluation. Under pure eval getEnv returns "", so a
   # plain `nix build` sees every prefill as null and each consumer keeps its
-  # tracked default; tools/build-iso.sh sources .env and builds with
+  # tracked default; tools/build-with-env.sh sources .env and builds with
   # --impure to make these visible. Only names read here can influence a
   # build — grep for builderPrefills to find every consumer.
   builderPrefills =
@@ -469,7 +469,7 @@ rec {
       # The target flake must ship a committed lock. Read from the input's
       # source, so --override-input targets bring their own.
       targetLockPath = "${targetFlake}/flake.lock";
-      rawLock =
+      committedLock =
         if builtins.pathExists targetLockPath then
           builtins.fromJSON (builtins.readFile targetLockPath)
         else
@@ -479,6 +479,39 @@ rec {
             lock so its inputs can be pinned into the ISO for offline install.
             Generate it with:
               nix flake lock <your-target-flake> && git add flake.lock
+          '';
+
+      # Nix completes an outdated lock in memory, so the ISO would still build.
+      # The ISO carries the committed lock, though, and the installer would then
+      # try to download the inputs that it lacks, after it erased the disk.
+      lockedInputs = committedLock.nodes.${committedLock.root}.inputs or { };
+      isOutdated =
+        name: input:
+        let
+          nodeName = lockedInputs.${name} or null;
+          node = committedLock.nodes.${nodeName};
+        in
+        nodeName == null
+        # A list names an input that follows another one, which has its own entry.
+        || (
+          builtins.isString nodeName
+          && !isRelativePath node
+          && node ? locked.narHash
+          && input ? narHash
+          && node.locked.narHash != input.narHash
+        );
+      outdatedInputs = builtins.attrNames (nixpkgs.lib.filterAttrs isOutdated targetFlake.inputs);
+      rawLock =
+        if outdatedInputs == [ ] then
+          committedLock
+        else
+          throw ''
+            nix-offline-iso (${variantName}): the target flake's flake.lock is
+            missing or outdated for: ${builtins.concatStringsSep ", " outdatedInputs}
+            The offline installer would try to download these inputs and fail.
+            Run `nix flake lock` in the target flake's directory, then build
+            again. If the target is this repository's configs/flake, also run
+            `nix flake update target-${variantName}` at the top of the repository.
           '';
 
       # Fetch each input's source (online, at ISO-build time) and repin its

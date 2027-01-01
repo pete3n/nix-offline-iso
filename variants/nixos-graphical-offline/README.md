@@ -1,84 +1,522 @@
-# NixOS Offline ISO Builder
+# NixOS Offline ISO Builder - Graphical Calamares Variant
 
-> `configs/` means this directory's `configs/`. Other paths start at the top of
-> the repository.
-
-Build offline ISO images of the NixOS Calamares installer that include a
-user-provided system configuration that can be installed with **no network connection**, 
-by including all of its dependencies in the ISO's Nix store.
+This variant builds offline ISO images of the NixOS Calamares installer with
+a customizable system configuration that can be installed with **no network
+connection**, by including all of its dependencies in the ISO's Nix store.
 
 Two install types are supported:
 
-- **channels** - a plain `configuration.nix` (tracks a NixOS channel, no flake)
-- **flake** - a `flake.nix` (installed offline; see [Flake offline support](#flake-offline-support))
+- **channels** - a plain `configuration.nix` that tracks a NixOS channel. See:
+[Channels ISO](#channels-iso)
 
-## Usage
+- **flake** - a `flake.nix` with custom inputs. See: [Flake ISO](#flake-iso)
 
-1. [Install Nix](https://nixos.org/download) with flakes enabled on an online
-   system with plenty of free disk (see below).
-2. Put your system config in either `configs/channels/` or `configs/flake/`.
-   Keep the provided `hardware-configuration.nix` template. It is needed to build 
-   the ISO closure and is overwritten by the real hardware scan at install time. 
-   The ISO carries what common hardware needs (see
-   [Supported hardware](#supported-hardware)). For anything else, replace the
-   template with the configuration generated on the target machine.
-3. For a flake target, the installer selects the `nixosConfigurations.<name>`
-   attribute automatically: it uses the sole attribute if your flake defines
-   exactly one, otherwise it expects one named `nixos` (the example uses `nixos`).
-4. Build:
+Both installers require Nix to be installed with flakes enabled (even if you are
+creating a channels installer).
+
+## Free disk space
+
+**NOTE**: Depending on how many packages your system uses, the ISO can be quite
+large (20+ GB depending on the config). I recommend having at least ~3× the
+ISO size free (100+ GB recommended) on the build host's Nix store partition.
+
+## Channels ISO
+
+### Channels ISO Customization
+
+The configuration for this installation is located in:
+  `configs/channels/configuration.nix`
+Relative to this readme file.
+
+By default the installer only configures some basic system settings, and provides
+the build dependencies that the system will need to rebuild itself offline.
+
+This can be customized to your needs by editing the configuration.nix. For example,
+to install the xfce desktop environment you could add:
+
+```nix
+    services.xserver.enable = true;
+    services.xserver.desktopManager.xfce.enable = true;
+    services.xserver.displayManager.lightdm.enable = true;
+```
+
+At a minimum you will want to modify the user configuration from its default:
+
+```nix
+  # TODO: Change user credentials
+  users.users.root.initialPassword = "test";
+  users.users.tester = {
+    isNormalUser = true;
+    initialPassword = "test";
+    extraGroups = [
+      "wheel"
+      "networkmanager"
+    ];
+  };
+```
+
+Create a password hash with:
+
+```sh
+  nix run nixpkgs#mkpasswd -- -m yescrypt
+```
+
+Then modify the user config with your user and password hash, groups, etc:
+
+```nix
+    users.users.bob = {
+      isNormalUser = true;
+      hashedPassword = "$y$j9T$KtHgbmSKcwCUiRvSKP9ga1$FcpbbdO8BH2M7y7KJfJIcTS6NoZ8kyUMYt/0bNLuEh2";
+      extraGroups = [
+        "wheel"
+        "networkmanager"
+      ];
+    };
+```
+
+You will also likely want to remove the SSH config which is used for testing with
+VMs:
+
+```nix
+  # TODO: Remove or change ssh configuration
+  services.openssh = {
+    enable = true;
+    settings.PermitRootLogin = "yes";
+    settings.PasswordAuthentication = true;
+  };
+```
+
+Keep the provided `hardware-configuration.nix` template. It is needed to build
+the ISO closure and is overwritten by the installer's real hardware scan. The
+ISO provides what common hardware needs (see [Supported hardware](#supported-hardware)).
+
+### Channels ISO Build
+
+Once you are satisfied with your configuration changes, you can build the ISO
+from the repo root directory with:
+
+```sh
+  nix build .#installer-iso-nixos-graphical-offline-channels
+```
+
+After building, a symlink to the ISO should be located in `./result/iso`
+
+### Channels ISO Installation
+
+There are several changes made to the graphical installer to make it compatible
+with offline use. First the online check is disabled, the user and desktop
+environment configuration option screens are removed because they are configured
+with the user's configuration.nix when the ISO is built and copied into the closure.
+
+You can still partition, format and encrypt your drive with the calamares menu:
+![Offline calamares installer](./assets/installer1.png)
+
+Once you proceed with the installation, the installer may appear to freeze at 97%.
+This is normal.
+![Installer freeze](./assets/installer2.png)
+
+After rebooting, our NixOS installation should load and greet us with our login
+screen:
+![Login screen](./assets/login1.png)
+
+### Channels ISO Offline Rebuild
+
+Examining `/etc/nixos` will show the user's configuration.nix, the
+hardware-configuration.nix generated by the installer, and a symlink to
+offline-rebuild-deps that was copied into the nix store by the installer:
+![Configuration files](./assets/configuration1.png)
+
+This allows you to make changes (that don't add additional dependencies) to your
+configuration and rebuild it offline.
+
+To rebuild, run the command:
+
+```sh
+sudo env NIX_CONFIG='substituters =' nixos-rebuild switch
 
 ```
-# channels target
-nix build .#installer-iso-nixos-graphical-offline-channels
 
-# flake target
+Passing `NIX_CONFIG='substituters ='` just allows bypassing the online NixOS cache
+which would timeout otherwise.
+
+### Channels Slim ISO
+
+The `installer-iso-nixos-graphical-offline-channels` build target builds a closure
+that contains the toolchains needed to patch and recompile packages. Another ISO
+target is `installer-iso-nixos-graphical-offline-channels-slim`. This version still
+allows rebuilding for changes to a configuration's users, services, and options
+that don't add additional dependencies and don't require building with toolchains.
+
+The slim ISO is significantly smaller, in the example configuration from above
+it is 4.2Gb vs. 34Gb. To build the slim ISO run:
+
+```sh
+  nix build .#installer-iso-nixos-graphical-offline-channels-slim
+```
+
+A full ISO also leaves its build inputs on the installed system. See
+[What stays on the installed system](#what-stays-on-the-installed-system).
+
+## Flake ISO
+
+The configuration files for the flake installer ISO are in `configs/flake/`. A
+basic example is provided, but it is intended to be modified with your
+configuration.
+
+The flake configuration has these limitations:
+
+- Only one nixosConfigurations output can be written to the ISO.
+
+- If the flake defines multiple systems, then the configuration named "nixos"
+will be used. The build stops if none has that name. A flake with only one system
+can use any name.
+
+- The ISO only includes the system closure, so Home-manager must be used as a
+system module and not a separate output so it will be included.
+
+### Flake ISO Customization
+
+This example shows customizing the flake configuration with a home-manager module
+and home configuration:
+
+```nix
+# flake.nix
+{
+  description = "Hyprland workstation that installs from an offline ISO";
+
+  inputs = {
+    nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
+
+    home-manager = {
+      url = "github:nix-community/home-manager";
+      # Use one nixpkgs for the system and the home, so the ISO carries one set
+      # of packages.
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+  };
+
+  outputs =
+    { nixpkgs, home-manager, ... }:
+    {
+      nixosConfigurations.workstation = nixpkgs.lib.nixosSystem {
+        system = "x86_64-linux";
+        modules = [
+          ./configuration.nix
+          # Home Manager must be part of the system. The ISO copies only the
+          # system closure.
+          home-manager.nixosModules.home-manager
+          {
+            home-manager = {
+              useGlobalPkgs = true;
+              useUserPackages = true;
+              backupFileExtension = "before-home-manager";
+              users.bob = import ./home.nix;
+            };
+          }
+        ];
+      };
+    };
+}
+```
+
+```nix
+# configuration.nix
+{ lib, pkgs, ... }:
+
+{
+  imports = [ ./hardware-configuration.nix ];
+
+  boot.loader.systemd-boot.enable = true;
+  boot.loader.efi.canTouchEfiVariables = true;
+
+  networking.hostName = "workstation";
+  networking.networkmanager.enable = true;
+
+  time.timeZone = "America/New_York";
+  i18n.defaultLocale = "en_US.UTF-8";
+
+  users.users.bob = {
+    isNormalUser = true;
+    initialPassword = "example";
+    extraGroups = [
+      "wheel"
+      "networkmanager"
+    ];
+  };
+
+  programs.hyprland.enable = true;
+  services.greetd = {
+    enable = true;
+    settings.default_session.command = "${lib.getExe pkgs.tuigreet} --time --remember --cmd start-hyprland";
+  };
+
+  services.pipewire = {
+    enable = true;
+    pulse.enable = true;
+  };
+  fonts.packages = [ pkgs.nerd-fonts.jetbrains-mono ];
+
+  environment.systemPackages = with pkgs; [
+    git
+    vim
+  ];
+
+  # Offline-rebuild dependencies.
+  environment.etc."nixos/offline-rebuild-deps".text =
+    lib.concatMapStringsSep "\n" toString (
+      with pkgs;
+      [
+        stdenv
+        stdenvNoCC
+        perl
+        python3
+        bash
+        binutils
+        bison
+        bzip2
+        gnu-config
+        mypy
+        texinfo
+        shared-mime-info
+        desktop-file-utils
+        libcap-text-verifier
+        (lib.getBin libxslt)
+        (lib.getBin jq)
+        jq.dev
+        (pkgs.lndir or pkgs.xorg.lndir)
+      ]
+    )
+    + "\n";
+
+  nix.settings.experimental-features = [
+    "nix-command"
+    "flakes"
+  ];
+
+  # Affects only `system.build.vm`.
+  # Hyprland needs a virtual GPU with OpenGL.
+  virtualisation.vmVariant.virtualisation = {
+    memorySize = 4096;
+    cores = 4;
+    qemu.options = [
+      "-vga none"
+      "-device virtio-vga-gl"
+      "-display gtk,gl=on"
+    ];
+  };
+
+  system.stateVersion = "27.05";
+}
+```
+
+```nix
+# home.nix
+{ pkgs, ... }:
+
+{
+  home.stateVersion = "26.11";
+
+  home.packages = with pkgs; [
+    fuzzel
+    htop
+    wl-clipboard
+  ];
+
+  programs.bash = {
+    enable = true;
+    shellAliases = {
+      rebuild = "sudo nixos-rebuild switch --flake /etc/nixos";
+      # Skips the online caches, so Nix does not wait for them to time out.
+      rebuild-offline = "sudo env NIX_CONFIG='substituters =' nixos-rebuild switch --flake /etc/nixos";
+    };
+  };
+
+  programs.git = {
+    enable = true;
+    settings.user = {
+      name = "Bob Example";
+      email = "bob@example.com";
+    };
+  };
+
+  programs.foot = {
+    enable = true;
+    settings.main.font = "JetBrainsMono Nerd Font:size=11";
+  };
+
+  programs.waybar = {
+    enable = true;
+    systemd.enable = true;
+    settings.main = {
+      layer = "top";
+      modules-left = [ "hyprland/workspaces" ];
+      modules-center = [ "clock" ];
+      modules-right = [
+        "network"
+        "tray"
+      ];
+      clock.format = "{:%a %d %b %H:%M}";
+      network = {
+        format = "online";
+        format-disconnected = "offline";
+      };
+    };
+  };
+
+  wayland.windowManager.hyprland = {
+    enable = true;
+    # The system already installs both packages.
+    package = null;
+    portalPackage = null;
+    configType = "lua";
+    extraConfig = builtins.readFile ./hyprland.lua;
+  };
+}
+```
+
+```lua
+-- hyprland.lua
+local mod = "SUPER"
+
+hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 1 })
+
+hl.config({
+  input = { kb_layout = "us" },
+  general = { gaps_in = 5, gaps_out = 10, border_size = 2 },
+  decoration = { rounding = 6 },
+})
+
+hl.bind(mod .. " + RETURN", hl.dsp.exec_cmd("foot"))
+hl.bind(mod .. " + D", hl.dsp.exec_cmd("fuzzel"))
+hl.bind(mod .. " + Q", hl.dsp.window.close())
+hl.bind(mod .. " + V", hl.dsp.window.float({ action = "toggle" }))
+hl.bind(mod .. " + SHIFT + E", hl.dsp.exec_cmd("loginctl terminate-session $XDG_SESSION_ID"))
+
+for number = 1, 5 do
+  local workspace = tostring(number)
+  hl.bind(mod .. " + " .. number, hl.dsp.focus({ workspace = workspace }))
+  hl.bind(mod .. " + SHIFT + " .. number, hl.dsp.window.move({ workspace = workspace }))
+end
+
+hl.bind(mod .. " + mouse:272", hl.dsp.window.drag(), { mouse = true })
+```
+
+Add and replace the files in the `configs/flake` with your changes. Keep the
+provided `hardware-configuration.nix` template. It is needed to build the ISO
+closure and is overwritten by the installer's real hardware scan. The ISO provides
+what common hardware needs (see [Supported hardware](#supported-hardware)).
+
+Ensure any new files are tracked in git:
+
+```sh
+git add variants/nixos-graphical-offline/configs/flake/
+```
+
+Lock the flake or update the lock with:
+
+```sh
+nix flake lock ./variants/nixos-graphical-offline/configs/flake
+```
+
+```sh
+nix flake update --flake ./variants/nixos-graphical-offline/configs/flake
+```
+
+Also update the build flake's record of your configuration:
+
+```sh
+nix flake update target-nixos-graphical-offline
+```
+
+Name the input as shown. A plain `nix flake update` also moves nixpkgs and
+Determinate Nix to versions that have not been tested.
+
+You can also point the build command at an external directory to build a flake
+outside of the repo.
+
+### Flake ISO Build
+
+To build the flake in the default `variants/nixos-graphical-offline/configs/flake`
+directory from the repo root run:
+
+```sh
 nix build .#installer-iso-nixos-graphical-offline
 ```
 
-5. Write the ISO to disk with `dd` or equivalent tool.
-6. Boot the target and run the installer. Partition the target disk in the
-   Calamares installer. The disk configuration will be used. The desktop, software, 
-   and user-configuration (user/password/hostname) pages are removed since the 
-   provided `configuration.nix` owns those; the remaining GUI choices (locale, 
-   keyboard) are also overwritten by it, so just click through them. For a **flake** 
-   target the installer picks your `nixosConfigurations.<name>` automatically (the 
-   sole attribute, or one named `nixos`), so there is no hostname to enter. The 
-   install may appear to sit for a long time while it copies and rebuilds from the 
-   store. Toggle the log to see activity.
+To build a flake from an external directory run:
 
-## How it works
+```sh
+nix build .#installer-iso-nixos-graphical-offline --override-input target-nixos-graphical-offline path:$HOME/my-nixos-flake
+```
 
-The installer is the stock NixOS graphical Calamares (GNOME) image, with the
-`calamares-nixos-extensions` package overlayed by the (`flake.nix`).
+Replacing the path with your flake's path.
 
-The overlay:
+The external flake needs its own complete `flake.lock`, because the ISO carries
+only the inputs that it lists. Update it before you build, and again after you add
+or change an input:
 
-1. Ships a modified `calamares/welcome-offline.conf` that drops the `internet`
-   requirement check.
-2. Injects a config-copy step into the installer's `nixos` module
-   (`calamares/inject/config-copy.py.in`) that copies your files from
-   `/tmp/nix-cfg` or `/iso/nix-cfg` into `/etc/nixos`, preserving the
-   freshly generated `hardware-configuration.nix`.
-3. Removes the Calamares pages whose choices your configuration overrides:
-   the user-configuration page (your config owns users, passwords, and the
-   hostname, see [Users and passwords](#users-and-passwords)), the
-   desktop-environment selection page, and the free/unfree software page.
-   Whatever these would have generated is replaced by the copied config in step 2. 
-   For a flake, the target `nixosConfigurations` attribute is auto-selected 
-   (sole attribute, or one named `nixos`) instead of coming from the removed 
-   hostname field.
-4. For a flake config, builds the system in the live installer store and
-   installs the result with `nixos-install --system` (see
-   [Flake offline support](#flake-offline-support)).
+```sh
+nix flake lock $HOME/my-nixos-flake
+```
 
-The installer is also configured to run nix **fully offline** during install
-(`nix.settings.substituters = [ ]` and `flake-registry = ""`). Without this,
-`nixos-install` reaches out to `cache.nixos.org` (binary-cache probe) and
-`channels.nixos.org` (global flake registry) and fails with no network.
-Because `nixos-generate-config` regenerates `hardware-configuration.nix` for 
-the target machine at install time, the installed system differs slightly 
-from what was pre-built, so a small rebuild must be performed. The ISO
-carries the tools and packages for that rebuild, so it runs offline.
+The build stops if the lock is missing or outdated for an input, because the
+offline installer could not download it.
+
+### Flake ISO Installation
+
+There are several changes made to the graphical installer to make it compatible
+with offline use. First the online check is disabled, the user and desktop
+environment configuration option screens are removed because they are configured
+with the user's configuration.nix when the ISO is built and copied into the closure.
+
+You can still partition, format and encrypt your drive with the calamares menu:
+![Offline calamares installer](./assets/installer1.png)
+
+Once you proceed with the installation, the installer may appear to freeze at 97%.
+This is normal.
+![Installer freeze](./assets/installer2.png)
+
+After rebooting, our NixOS installation should load and greet us with our login
+screen:
+![Login screen](./assets/login2.png)
+
+### Flake ISO Offline Rebuild
+
+Examining `/etc/nixos` will show the user's flake.nix, flake.lock, configuration.nix,
+and the hardware-configuration.nix generated by the installer, and a symlink to
+offline-rebuild-deps that was copied into the nix store by the installer. This
+allows you to make changes (that don't add additional dependencies) to your
+configuration and rebuild it offline. In our example we also have a home.nix and
+hyprland.lua:
+![Configuration files](./assets/configuration2.png)
+
+To rebuild, run the command:
+
+```sh
+sudo env NIX_CONFIG='substituters =' nixos-rebuild switch --flake /etc/nixos
+
+```
+
+Passing `NIX_CONFIG='substituters ='` just allows bypassing the online NixOS cache
+which would timeout otherwise.
+
+### Flake Slim ISO
+
+The `installer-iso-nixos-graphical-offline` build target builds a closure
+that contains the toolchains needed to patch and recompile packages. Another ISO
+target is `installer-iso-nixos-graphical-offline-slim`. This version still
+allows rebuilding for changes to a configuration's users, services, and options
+that don't add additional dependencies and don't require building with toolchains.
+
+The slim ISO is significantly smaller, in the example configuration from above
+it is 4.4Gb vs. 33Gb. To build the slim ISO run:
+
+```sh
+  nix build .#installer-iso-nixos-graphical-offline-slim
+```
+
+A full ISO also leaves its build inputs on the installed system. See
+[What stays on the installed system](#what-stays-on-the-installed-system).
 
 ## Supported hardware
 
@@ -93,20 +531,7 @@ If your target needs other drivers, such as `broadcom_sta`, add them to its
 configuration before you build the ISO. `tools/test-hardware-change.sh` rebuilds
 the example targets for this hardware without an ISO or a VM.
 
-## Full and slim ISOs
-
-- `installer-iso-nixos-graphical-offline` also carries the compilers, sources and
-  build tools behind every package in the target. You can change such a package,
-  for example with an overlay or a patch, and compile it with no network, both
-  during the install and later on the installed system. **Use this ISO for real
-  systems.**
-- `installer-iso-nixos-graphical-offline-slim` leaves those out and is much smaller.
-  It installs the same system on the same hardware, but it cannot compile a
-  changed package. It suits tests, and targets that you will not change.
-
-The channels ISOs come in the same two forms (`-channels` and `-channels-slim`).
-
-### What stays on the installed system
+## What stays on the installed system
 
 The installer copies the ISO's build inputs to the target, because an offline
 machine cannot fetch them later. From a full ISO this takes tens of gigabytes of
@@ -117,72 +542,9 @@ To copy only that much, use the slim ISO.
 The link `/nix/var/nix/gcroots/offline-build-inputs` protects them from garbage
 collection. To free the space, delete that link and run `nix-collect-garbage`.
 
-An offline machine still cannot install software that the ISO never carried. Put
-everything that you may want later into the target configuration.
+## Dynamic configuration
 
-## Layout
-
-```
-flake.nix                     ISO builder + overlay
-calamares/
-  welcome-offline.conf        replaces upstream's (internet requirement removed)
-  inject/config-copy.py.in    block injected into the installer's nixos module
-configs/
-  channels/                   example channels target (configuration.nix)
-  flake/                      example flake target (flake.nix + configuration.nix)
-```
-
-### Users and passwords
-
-The provided `configuration.nix` sets users and their passwords. 
-**Set a password in your config** ( e.g. `users.users.<name>.initialPassword`,
-`hashedPassword`, or `hashedPasswordFile`), and for `root` if you want
-root login). The example configs use `initialPassword = "test"` for `root` and
-`tester`. You can log in as `tester` / `test`.
-
-### Dynamic configuration
-
-You can customize a configuration at install time by placing it in `/tmp/nix-cfg`.
-The installer will ignore the baked-in `/iso/nix-cfg` configuration, so you
-can edit the config after booting the live environment. Remember though, you can 
-safely remove items from a configuration, but if your edits add dependencies 
-that aren't in the ISO store, the offline install will fail.
-
-## Flake offline support
-
-Offline `nixos-install --flake` requires several workarounds (see
-[nix#8953](https://github.com/NixOS/nix/issues/8953)):
-
-1. **Evaluate offline** by pinning *every* input to a store path. At ISO-build
-   time the builder bakes a *copy* of your flake with a rewritten `flake.lock`:
-   for each input it reads your committed lock, fetches that input's source, and
-   repoints the input's `locked` ref to the resulting `/nix/store/…` path. Your
-   `flake.nix` is copied verbatim — `inputs` and `outputs` are untouched — so
-   `follows` edges (e.g. an input following your `nixpkgs`) keep working. A `github`
-   `original` with a `path` `locked` needs no registry and no network. This
-   works for any real multi-input flake, not just a lone `nixpkgs`.
-
-2. **Build offline** in the live install environment store, passing the finished
-   path to `nixos-install --system`, which just copies the closure to the
-   target. The ISO bakes exactly one config's closure: the entry named `nixos`,
-   or the sole entry if there is only one (the Calamares flake install
-   auto-selects the same attribute).
-
-3. **Bake the inputs** into the closure. The ISO store carries the target
-   system's built closure, the inputs of the hardware-config rebuild, and the
-   source tree of every flake input.
-
-You **must** commit a git-tracked `configs/flake/flake.lock` (generate it with
-`nix flake lock ./configs/flake`); the builder reads it to learn which input
-revisions to pin. An untracked lock is invisible to the flake and the build will
-tell you it is missing.
-
-**After install**, the target's `/etc/nixos/flake.nix` is unchanged. It still
-carries your original `github:` input refs, but its `flake.lock` points every
-input at a store path. For online rebuilds later, run `nix flake update` to
-re-lock against the network.
-
-### Free disk space
-
-The ISO is large (20+ GB depending on the config). Keep ~3× the ISO size free
-(100+ GB recommended) on the build host's Nix store partition.
+You can customize the configuration after booting the ISO into the live installer
+by placing it in `/tmp/nix-cfg`. The installer will ignore the baked-in
+`/iso/nix-cfg` configuration. You can edit the config, but if you add any dependencies
+that aren't in the ISO store the offline install will fail.

@@ -105,6 +105,46 @@ check "outside-subdir" "$repo_root" nixos-cli-offline subdir \
 check "inside-relative-input" "$work/builder" nixos-cli-offline subdir \
 	--override-input target-nixos-cli-offline "path:$work/builder?dir=hosts/foo"
 
+# 4. The ISO carries the target's own lock. Nix completes an outdated lock in
+#    memory and builds anyway, so the bake itself must refuse one, or the
+#    offline install fails after it erased the disk.
+mkdir -p "$work/first" "$work/second" "$work/locked"
+echo first >"$work/first/file"
+echo second >"$work/second/file"
+write_target() {
+	cat >"$1/flake.nix" <<EOF
+{
+  inputs.extra = {
+    url = "path:$2";
+    flake = false;
+  };
+  outputs = _: { };
+}
+EOF
+}
+write_target "$work/locked" "$work/first"
+nix "${nix_flags[@]}" flake lock "path:$work/locked" 2>/dev/null
+cp -r "$work/locked" "$work/changed"
+write_target "$work/changed" "$work/second"
+cp -r "$work/locked" "$work/missing"
+echo '{"nodes":{"root":{}},"root":"root","version":7}' >"$work/missing/flake.lock"
+
+check "current-lock" "$repo_root" nixos-cli-offline root \
+	--override-input target-nixos-cli-offline "path:$work/locked"
+for case_name in missing changed; do
+	if cfg_dir_script "$repo_root" nixos-cli-offline \
+		--override-input target-nixos-cli-offline "path:$work/$case_name" >/dev/null 2>"$work/err"; then
+		echo ">> [$case_name-input-in-lock] FAIL: baked an outdated lock"
+		overall=1
+	elif ! grep -q 'missing or outdated for: extra' "$work/err"; then
+		echo ">> [$case_name-input-in-lock] FAIL: the error does not name the input"
+		sed 's/^/   | /' "$work/err" | tail -6
+		overall=1
+	else
+		echo ">> [$case_name-input-in-lock] PASS"
+	fi
+done
+
 if [ "$overall" -eq 0 ]; then
 	echo "PASS: flake-subdir bake shape"
 else
