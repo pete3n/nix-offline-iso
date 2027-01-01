@@ -1,26 +1,26 @@
 {
   "boot": {
-    "date": "2026-12-29",
+    "date": "2027-01-01",
     "nixpkgs": "08188e72276848880a783b2a36619fe3766f3173",
     "result": "pass",
-    "sources": "a21ba7c956e081b9"
+    "sources": "822d18d3ee45afac"
   },
   "build": {
-    "date": "2026-12-29",
+    "date": "2027-01-01",
     "nixpkgs": "08188e72276848880a783b2a36619fe3766f3173",
     "result": "pass",
-    "sources": "bd40da22ef331a0a"
+    "sources": "f4d2b1b48559a10c"
   },
   "install": {
-    "date": "2026-12-29",
+    "date": "2027-01-01",
     "nixpkgs": "08188e72276848880a783b2a36619fe3766f3173",
     "result": "pass",
-    "sources": "936391d87a769b65"
+    "sources": "f12fc448f78e79e3"
   },
   "rebuild": {
-    "date": "2026-12-29",
+    "date": "2027-01-01",
     "nixpkgs": "08188e72276848880a783b2a36619fe3766f3173",
     "result": "pass",
-    "sources": "936391d87a769b65"
+    "sources": "f12fc448f78e79e3"
   }
 }
