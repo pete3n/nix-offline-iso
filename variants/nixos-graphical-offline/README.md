@@ -1,5 +1,11 @@
 # NixOS Offline ISO Builder - Graphical Calamares Variant
 
+## Status
+
+| Build | Boot | Install | Offline rebuild |
+| --- | --- | --- | --- |
+| ![build](checks/status/nixos-graphical-offline-build.svg) | ![boot](checks/status/nixos-graphical-offline-boot.svg) | ![install](checks/status/nixos-graphical-offline-install.svg) | ![rebuild](checks/status/nixos-graphical-offline-rebuild.svg) |
+
 This variant builds offline ISO images of the NixOS Calamares installer with
 a customizable system configuration that can be installed with **no network
 connection**, by including all of its dependencies in the ISO's Nix store.
