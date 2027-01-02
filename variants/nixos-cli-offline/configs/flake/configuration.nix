@@ -18,13 +18,14 @@
   time.timeZone = "America/New_York";
   i18n.defaultLocale = "en_US.UTF-8";
 
+  # TODO: Remove or change ssh configuration
   services.openssh = {
     enable = true;
     settings.PermitRootLogin = "yes";
     settings.PasswordAuthentication = true;
   };
 
-  # Test credentials only
+  # TODO: Change user credentials
   users.users.root.initialPassword = "test";
   users.users.tester = {
     isNormalUser = true;
@@ -41,12 +42,7 @@
     git
   ];
 
-  # Offline-rebuild dependencies. Carrying the OUTPUTS of these build tools in
-  # the system closure is what lets the installed machine run
-  # `nixos-rebuild switch` for a CONFIG change (a password, an option, a
-  # timezone) with no network: every config change re-runs the small "assembly"
-  # derivations (/etc, users/groups, activation scripts, the toplevel itself),
-  # and these are the tools those derivations run.
+  # Offline-rebuild dependencies.
   environment.etc."nixos/offline-rebuild-deps".text =
     lib.concatMapStringsSep "\n" toString (
       with pkgs;
