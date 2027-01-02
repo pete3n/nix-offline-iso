@@ -1,13 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="108" height="20"
-     role="img" aria-label="build: passing">
-  <title>build: passing</title>
-  <clipPath id="corners"><rect width="108" height="20" rx="3"/></clipPath>
+<svg xmlns="http://www.w3.org/2000/svg" width="94" height="20"
+     role="img" aria-label="build: stale">
+  <title>build: stale</title>
+  <clipPath id="corners"><rect width="94" height="20" rx="3"/></clipPath>
   <g clip-path="url(#corners)">
     <rect width="47" height="20" fill="#444d56"/>
-    <rect x="47" width="61" height="20" fill="#2ea043"/>
+    <rect x="47" width="47" height="20" fill="#9a6700"/>
   </g>
   <g fill="#fff" text-anchor="middle" font-family="Verdana,DejaVu Sans,sans-serif" font-size="11">
     <text x="23.5" y="14">build</text>
-    <text x="77.5" y="14">passing</text>
+    <text x="70.5" y="14">stale</text>
   </g>
 </svg>
