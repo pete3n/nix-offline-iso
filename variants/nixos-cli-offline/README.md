@@ -1,80 +1,847 @@
-# NixOS Offline ISO Builder (minimal CLI installer)
+# NixOS Offline ISO Builder - CLI Variant
 
-> `configs/` means this directory's `configs/`. Other paths start at the top of
-> the repository.
+## Status
 
-Build offline ISO images of a **minimal, console-based** NixOS installer that
-include a user-provided system configuration that can be installed with **no
-network connection**, by including all of its dependencies in the ISO's Nix
+| Build                                                     | Boot                                                          | Install                                                             | Offline rebuild                                                     |
+| --------------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| ![build](../../checks/status/nixos-cli-offline-build.svg) | ![boot](../../checks/status/nixos-graphical-offline-boot.svg) | ![install](../../checks/status/nixos-graphical-offline-install.svg) | ![rebuild](../../checks/status/nixos-graphical-offline-rebuild.svg) |
+
+This variant builds offline ISO images of a **minimal, console-based** NixOS
+installer a customizable system configuration that can be installed with
+**no network connection** by including all of its dependencies in the ISO's Nix
 store.
 
-Two install types are supported:
+- **channels** - a plain `configuration.nix` that tracks a NixOS channel. See:
+  [Channels ISO](#channels-iso)
 
-- **channels** - a plain `configuration.nix` (tracks a NixOS channel, no flake)
-- **flake** - a `flake.nix` (installed offline; see [Flake offline support](#flake-offline-support))
+- **flake** - a `flake.nix` with custom inputs. See: [Flake ISO](#flake-iso)
 
-## Usage
+Both installers require Nix to be installed with flakes enabled (even if you are
+creating a channels installer).
 
-1. [Install Nix](https://nixos.org/download) with flakes enabled on an online 
-   system with plenty of free disk (see below).
-2. Put your system config in either `configs/channels/` or `configs/flake/`.
-   Keep the provided `hardware-configuration.nix` template. It is needed to build
-   the ISO closure and is overwritten by the real hardware scan at install time.
-   The ISO carries what common hardware needs (see
-   [Supported hardware](#supported-hardware)). For anything else, replace the
-   template with the configuration generated on the target machine.
-3. For a flake target, the installer picks the `nixosConfigurations.<name>`
-   attribute itself: the one named `nixos`, or the sole one. The ISO bakes
-   that same attribute. Use `--host NAME` with `offline-install` to name one
-   yourself.
-4. Build:
+## Free disk space
 
+**NOTE**: Depending on how many packages your system uses, the ISO can be quite
+large. I recommned keeping ~3× the ISO size free on the host's Nix store partition.
+
+## Channels ISO
+
+### Channels ISO Customization
+
+The configuration for this installation is located in:
+`configs/channels/configuration.nix`
+Relative to this readme file.
+
+By default the installer only configures some basic system settings, and provides
+the build dependencies that the system will need to rebuild itself offline.
+
+This can be customized to your needs by editing the configuration.nix. For example,
+to install the xfce desktop environment you could add:
+
+```nix
+    services.xserver.enable = true;
+    services.xserver.desktopManager.xfce.enable = true;
+    services.xserver.displayManager.lightdm.enable = true;
 ```
-# channels target
-nix build .#installer-iso-nixos-cli-offline-channels
 
-# flake target
+At a minimum you will want to modify the user configuration from its default:
+
+```nix
+  # TODO: Change user credentials
+  users.users.root.initialPassword = "test";
+  users.users.tester = {
+    isNormalUser = true;
+    initialPassword = "test";
+    extraGroups = [
+      "wheel"
+      "networkmanager"
+    ];
+  };
+```
+
+Create a password hash with:
+
+```sh
+  nix run nixpkgs#mkpasswd -- -m yescrypt
+```
+
+Then modify the user config with your user and password hash, groups, etc:
+
+```nix
+    users.users.bob = {
+      isNormalUser = true;
+      hashedPassword = "$y$j9T$KtHgbmSKcwCUiRvSKP9ga1$FcpbbdO8BH2M7y7KJfJIcTS6NoZ8kyUMYt/0bNLuEh2";
+      extraGroups = [
+        "wheel"
+        "networkmanager"
+      ];
+    };
+```
+
+You will also likely want to remove the SSH config which is used for testing with
+VMs:
+
+```nix
+  # TODO: Remove or change ssh configuration
+  services.openssh = {
+    enable = true;
+    settings.PermitRootLogin = "yes";
+    settings.PasswordAuthentication = true;
+  };
+```
+
+Keep the provided `hardware-configuration.nix` template. It is needed to build
+the ISO closure and is overwritten by the installer's real hardware scan. The
+ISO provides what common hardware needs (see [Supported hardware](#supported-hardware)).
+
+### Channels ISO Build
+
+Once you are satisfied with your configuration changes, you can build the ISO
+from the repo root directory with:
+
+```sh
+  nix build .#installer-iso-nixos-cli-offline-channels
+```
+
+After building, a symlink to the ISO should be located in `./result/iso`
+
+### Channels ISO Installation
+
+When you boot the installer, it will auto-login with the nixos user
+and display a getting started MOTD:
+
+![Offline CLI installer](./assets/installer1.png)
+
+The first step to installing NixOS is partitioning and formatting drives (assuming
+you haven't done this already). The CLI installer for NixOS channels supports two
+forms of of partitioning:
+
+- Simple partitioning with the offline-install --disk flag
+  (requires a UEFI system).
+
+- Manual partitioning and configuration. For this, the installer provides some
+  practical examples that can be displayed with `partition-help`.
+
+### Channels ISO Simple Partitioning
+
+Running `sudo offline-install --disk /dev/<disk-device>` where disk-device is
+the block device you want to install NixOS on (use `lsblk` to view devices) will
+create a 1 Gb EFI partition and use the remaining space for the root partition
+and then launch the offline installation script. This will also run
+nixos-generate-config which will write the correct UUIDs into the
+hardware-configuration.nix file for the installation.
+
+### Channels ISO Manual Partitioning
+
+The `partition-help` shows an example of partitioning an a LUKS2 encrypted root
+filesystem with swap in an LVM. Replace /dev/sdX with your device identifier.
+
+Partition a 1 Gb EFI partition and the remainder for a LUKS container:
+
+```sh
+sudo wipefs -a /dev/sdX
+sudo parted -s /dev/sdX -- mklable gpt mkpart ESP fat32 1MiB 1025MiB set 1 esp on mkpart cryptroot ext4 1025MiB 100%
+```
+
+Format the EFI filesystem as FAT32:
+
+```sh
+sudo mkfs.fat -F 32 -n boot /dev/sdX1
+```
+
+Create and open the LUKS2 container (it should prompt for a passphrase)
+
+```sh
+sudo cryptsetup luksFormat --type luks2 /dev/sdX2
+sudo cryptsetup open /dev/sdX2 cryptroot
+```
+
+Create the LVM inside the container with 8Gb swap + root:
+
+```sh
+sudo pvcreate /dev/mapper/cryptroot
+sudo vgcreate vg /dev/mapper/cryptroot
+sudo lvcreate -L 8G -n swap vg
+sudo lvcreate -l 100%FREE -n root vg
+```
+
+Format root and swap filesystems:
+
+```sh
+sudo mkfs.ext4 -L nixos /dev/vg/root
+sudo mkswap -L swap /dev/vg/swap
+```
+
+Mount the root partition at /mnt and turn on the swap:
+
+```sh
+sudo mount /dev/vg/root /mnt
+sudo mkdir -p /mnt/boot
+sudo mount -o umask=0077 /dev/sdX1 /mnt/boot
+sudo swapon /dev/vg/swap
+```
+
+The `offline-install` script runs the `nixos-generate-config` utility, which
+inspects the disk layout and fills out hardware-configuration.nix for you. However,
+if you have a LUKS container with a LVM layout like this example, it won't be
+able to detect the LUKS container and will fail to boot.
+
+To workaround this issue, you can edit the `/tmp/nix-cfg/configuration.nix` file.
+Get the UUID of the LUKS partition with:
+
+```sh
+sudo blkid -s UUID -o value /dev/sdX2
+```
+
+Add a boot entry in `/tmp/nix-cfg/configuration.nix` with:
+
+```nix
+boot.initrd.luks.devices."cryptroot".device = "/dev/disk/by-uuid/<UUID-FROM-BLKID>";
+```
+
+The run:
+
+```sh
+sudo offline-install
+```
+
+### Channels ISO Offline Rebuild
+
+Examining `/etc/nixos` will show the user's configuration.nix, the
+hardware-configuration.nix generated by the installer, and a symlink to
+offline-rebuild-deps that was copied into the nix store by the installer:
+
+![Configuration files](./assets/configuration1.png)
+
+This allows you to make changes (that don't add additional dependencies) to your
+configuration and rebuild it offline.
+
+To rebuild, run the command:
+
+```sh
+sudo env NIX_CONFIG='substituters =' nixos-rebuild switch
+```
+
+Passing `NIX_CONFIG='substituters ='` just allows bypassing the online NixOS cache
+which would timeout otherwise.
+
+### Channels Slim ISO
+
+The `installer-iso-nixos-cli-offline-channels` build target builds a closure
+that contains the toolchains needed to patch and recompile packages. Another ISO
+target is `installer-iso-nixos-cli-offline-channels-slim`. This version still
+allows rebuilding for changes to a configuration's users, services, and options
+that don't add additional dependencies and don't require building with toolchains.
+
+The slim ISO is significantly smaller, in the example configuration from above
+it is 4.2Gb vs. 34Gb. To build the slim ISO run:
+
+```sh
+  nix build .#installer-iso-nixos-cli-offline-channels-slim
+```
+
+A full ISO also leaves its build inputs on the installed system. See
+[What stays on the installed system](#what-stays-on-the-installed-system).
+
+## Flake ISO
+
+The configuration files for the flake installer ISO are in `configs/flake/`. A
+basic example is provided, but it is intended to be modified with your
+configuration.
+
+The flake configuration has these limitations:
+
+- Only one nixosConfigurations output can be written to the ISO.
+
+- If the flake defines multiple systems, then the configuration named "nixos"
+  will be used. The build stops if none has that name. A flake with only one system
+  can use any name.
+
+- The ISO only includes the system closure, so Home-manager must be used as a
+  system module and not a separate output so it will be included.
+
+### Flake ISO Customization
+
+This example shows customizing the flake configuration with a home-manager module
+and home configuration:
+
+```nix
+# flake.nix
+{
+  description = "Hyprland workstation that installs from an offline ISO";
+
+  inputs = {
+    nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
+
+    home-manager = {
+      url = "github:nix-community/home-manager";
+      # Use one nixpkgs for the system and the home, so the ISO carries one set
+      # of packages.
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+  };
+
+  outputs =
+    { nixpkgs, home-manager, ... }:
+    {
+      nixosConfigurations.workstation = nixpkgs.lib.nixosSystem {
+        system = "x86_64-linux";
+        modules = [
+          ./configuration.nix
+          # Home Manager must be part of the system. The ISO copies only the
+          # system closure.
+          home-manager.nixosModules.home-manager
+          {
+            home-manager = {
+              useGlobalPkgs = true;
+              useUserPackages = true;
+              backupFileExtension = "before-home-manager";
+              users.bob = import ./home.nix;
+            };
+          }
+        ];
+      };
+    };
+}
+```
+
+```nix
+# configuration.nix
+{ lib, pkgs, ... }:
+
+{
+  imports = [ ./hardware-configuration.nix ];
+
+  boot.loader.systemd-boot.enable = true;
+  boot.loader.efi.canTouchEfiVariables = true;
+
+  networking.hostName = "workstation";
+  networking.networkmanager.enable = true;
+
+  time.timeZone = "America/New_York";
+  i18n.defaultLocale = "en_US.UTF-8";
+
+  users.users.bob = {
+    isNormalUser = true;
+    initialPassword = "example";
+    extraGroups = [
+      "wheel"
+      "networkmanager"
+    ];
+  };
+
+  programs.hyprland.enable = true;
+  services.greetd = {
+    enable = true;
+    settings.default_session.command = "${lib.getExe pkgs.tuigreet} --time --remember --cmd start-hyprland";
+  };
+
+  services.pipewire = {
+    enable = true;
+    pulse.enable = true;
+  };
+  fonts.packages = [ pkgs.nerd-fonts.jetbrains-mono ];
+
+  environment.systemPackages = with pkgs; [
+    git
+    vim
+  ];
+
+  # Offline-rebuild dependencies.
+  environment.etc."nixos/offline-rebuild-deps".text =
+    lib.concatMapStringsSep "\n" toString (
+      with pkgs;
+      [
+        stdenv
+        stdenvNoCC
+        perl
+        python3
+        bash
+        binutils
+        bison
+        bzip2
+        gnu-config
+        mypy
+        texinfo
+        shared-mime-info
+        desktop-file-utils
+        libcap-text-verifier
+        (lib.getBin libxslt)
+        (lib.getBin jq)
+        jq.dev
+        (pkgs.lndir or pkgs.xorg.lndir)
+      ]
+    )
+    + "\n";
+
+  nix.settings.experimental-features = [
+    "nix-command"
+    "flakes"
+  ];
+
+  # Affects only `system.build.vm`.
+  # Hyprland needs a virtual GPU with OpenGL.
+  virtualisation.vmVariant.virtualisation = {
+    memorySize = 4096;
+    cores = 4;
+    qemu.options = [
+      "-vga none"
+      "-device virtio-vga-gl"
+      "-display gtk,gl=on"
+    ];
+  };
+
+  system.stateVersion = "27.05";
+}
+```
+
+```nix
+# home.nix
+{ pkgs, ... }:
+
+{
+  home.stateVersion = "26.11";
+
+  home.packages = with pkgs; [
+    fuzzel
+    htop
+    wl-clipboard
+  ];
+
+  programs.bash = {
+    enable = true;
+    shellAliases = {
+      rebuild = "sudo nixos-rebuild switch --flake /etc/nixos";
+      # Skips the online caches, so Nix does not wait for them to time out.
+      rebuild-offline = "sudo env NIX_CONFIG='substituters =' nixos-rebuild switch --flake /etc/nixos";
+    };
+  };
+
+  programs.git = {
+    enable = true;
+    settings.user = {
+      name = "Bob Example";
+      email = "bob@example.com";
+    };
+  };
+
+  programs.foot = {
+    enable = true;
+    settings.main.font = "JetBrainsMono Nerd Font:size=11";
+  };
+
+  programs.waybar = {
+    enable = true;
+    systemd.enable = true;
+    settings.main = {
+      layer = "top";
+      modules-left = [ "hyprland/workspaces" ];
+      modules-center = [ "clock" ];
+      modules-right = [
+        "network"
+        "tray"
+      ];
+      clock.format = "{:%a %d %b %H:%M}";
+      network = {
+        format = "online";
+        format-disconnected = "offline";
+      };
+    };
+  };
+
+  wayland.windowManager.hyprland = {
+    enable = true;
+    # The system already installs both packages.
+    package = null;
+    portalPackage = null;
+    configType = "lua";
+    extraConfig = builtins.readFile ./hyprland.lua;
+  };
+}
+```
+
+```lua
+-- hyprland.lua
+local mod = "SUPER"
+
+hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 1 })
+
+hl.config({
+  input = { kb_layout = "us" },
+  general = { gaps_in = 5, gaps_out = 10, border_size = 2 },
+  decoration = { rounding = 6 },
+})
+
+hl.bind(mod .. " + RETURN", hl.dsp.exec_cmd("foot"))
+hl.bind(mod .. " + D", hl.dsp.exec_cmd("fuzzel"))
+hl.bind(mod .. " + Q", hl.dsp.window.close())
+hl.bind(mod .. " + V", hl.dsp.window.float({ action = "toggle" }))
+hl.bind(mod .. " + SHIFT + E", hl.dsp.exec_cmd("loginctl terminate-session $XDG_SESSION_ID"))
+
+for number = 1, 5 do
+  local workspace = tostring(number)
+  hl.bind(mod .. " + " .. number, hl.dsp.focus({ workspace = workspace }))
+  hl.bind(mod .. " + SHIFT + " .. number, hl.dsp.window.move({ workspace = workspace }))
+end
+
+hl.bind(mod .. " + mouse:272", hl.dsp.window.drag(), { mouse = true })
+```
+
+Add and replace the files in the `configs/flake` with your changes. Keep the
+provided `hardware-configuration.nix` template. It is needed to build the ISO
+closure and is overwritten by the installer's real hardware scan. The ISO provides
+what common hardware needs (see [Supported hardware](#supported-hardware)).
+
+Ensure any new files are tracked in git:
+
+```sh
+git add variants/nixos-cli-offline/configs/flake/
+```
+
+Lock the flake or update the lock with:
+
+```sh
+nix flake lock ./variants/nixos-cli-offline/configs/flake
+```
+
+```sh
+nix flake update --flake ./variants/nixos-cli-offline/configs/flake
+```
+
+Also update the build flake's record of your configuration:
+
+```sh
+nix flake update target-nixos-cli-offline
+```
+
+Name the input as shown. A plain `nix flake update` also moves nixpkgs and
+Determinate Nix to versions that have not been tested.
+
+You can also point the build command at an external directory to build a flake
+outside of the repo.
+
+### Flake ISO Build
+
+To build the flake in the default `variants/nixos-graphical-offline/configs/flake`
+directory from the repo root run:
+
+```sh
 nix build .#installer-iso-nixos-cli-offline
 ```
 
-5. Write the ISO to disk with `dd` or an equivalent tool.
-6. Boot the target and follow the instructions from the console.
+To build a flake from an external directory run:
 
-The example configurations and the `--disk` layout need UEFI firmware.
+```sh
+nix build .#installer-iso-nixos-cli-offline --override-input target-nixos-cli-offline path:$HOME/my-nixos-flake
+```
 
-The live installer accepts SSH logins as `root` with the password `nixos`, so
-install on a network that you trust. This does not affect the installed system.
+Replacing the path with your flake's path.
 
-## How it works
+The external flake needs its own complete `flake.lock`, because the ISO carries
+only the inputs that it lists. Update it before you build, and again after you add
+or change an input:
 
-The installer is the stock NixOS **minimal** (console) image
-(`installation-cd-minimal`). There is no Calamares; the ISO simply ships the
-`offline-install` script (`cli/offline-install.sh`) and a login hint. When you
-run it, the script:
+```sh
+nix flake lock $HOME/my-nixos-flake
+```
 
-1. Runs `nixos-generate-config --root /mnt` and preserves the freshly generated
-   `hardware-configuration.nix`.
-2. Copies your files from `/tmp/nix-cfg` or `/iso/nix-cfg` into
-   `/mnt/etc/nixos`, then restores the generated `hardware-configuration.nix`.
-   Your config owns users and passwords (see
-   [Users and passwords](#users-and-passwords)).
-3. Builds the system **in the live installer store** channels via
-   `nix-build '<nixpkgs/nixos>'`, flake via `nix build …#…toplevel` and installs
-   the finished path with `nixos-install --system`, which just copies the closure
-   to the target. Building in the live store (not the empty target store) is what
-   lets the install succeed offline.
-4. For a channels install, copies the live system's `nixos` channel to the
-   target, so that `nixos-rebuild switch` works there with no network. To move
-   to newer packages, run `nix-channel --update` once the machine is online.
+The build stops if the lock is missing or outdated for an input, because the
+offline installer could not download it.
 
-The installer is also configured to run nix **fully offline** during install
-(`nix.settings.substituters = [ ]` and `flake-registry = ""`). Without this, nix
-reaches out to `cache.nixos.org` (binary-cache probe) and `channels.nixos.org`
-(global flake registry) and fails with no network. Because
-`nixos-generate-config` regenerates `hardware-configuration.nix` for the target
-machine at install time, the installed system differs slightly from what was
-pre-built, so a small rebuild must be performed. The ISO
-carries the tools and packages for that rebuild, so it runs offline.
+### Flake ISO Installation
+
+When you boot the installer, it will auto-login with the nixos user
+and display a getting started MOTD:
+
+![Offline CLI installer](./assets/installer1.png)
+
+The first step to installing NixOS is partitioning and formatting drives (assuming
+you haven't done this already). The CLI installer for NixOS flakes supports three
+forms of of partitioning:
+
+- Simple partitioning with the offline-install --disk flag
+  (requires a UEFI system).
+
+- With [disko](https://github.com/nix-community/disko) declarative partitioning.
+
+- Manual partitioning and configuration. For this, the installer provides some
+  practical examples that can be displayed with `partition-help`.
+
+### Flake ISO Simple Partitioning
+
+Running `sudo offline-install --disk /dev/<disk-device>` where disk-device is
+the block device you want to install NixOS on (use `lsblk` to view devices) will
+create a 1 Gb EFI partition and use the remaining space for the root partition
+and then launch the offline installation script. This will also run
+nixos-generate-config which will write the correct UUIDs into the
+hardware-configuration.nix file for the installation.
+
+### Flake ISO Disko Partitioning
+
+Disko can be used to declaratively partition the disk for the installation. As
+an example configuration:
+
+```nix
+# disko.nix
+  {
+    disko.devices = {
+      disk.main = {
+        device = "/dev/vda"; # TODO: Change do your disk
+        type = "disk";
+        content = {
+          type = "gpt";
+          partitions = {
+            ESP = {
+              size = "1G";
+              type = "EF00";
+              content = {
+                type = "filesystem";
+                format = "vfat";
+                mountpoint = "/boot";
+                mountOptions = [ "umask=0077" ];
+              };
+            };
+            luks = {
+              size = "100%";
+              content = {
+                type = "luks";
+                name = "cryptroot";
+                content = {
+                  type = "lvm_pv";
+                  vg = "vg";
+                };
+              };
+            };
+          };
+        };
+      };
+
+      lvm_vg.vg = {
+        type = "lvm_vg";
+        lvs = {
+          swap = {
+            size = "8G"; # TODO: Change to desired swap size
+            content.type = "swap";
+          };
+          root = {
+            size = "100%FREE";
+            content = {
+              type = "filesystem";
+              format = "ext4";
+              mountpoint = "/";
+            };
+          };
+        };
+      };
+    };
+  }
+```
+
+Add disko as a flake input:
+
+```nix
+# flake.nix
+  {
+    description = "NixOS system with a disko disk layout";
+
+    inputs = {
+      nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
+
+      home-manager = {
+        url = "github:nix-community/home-manager";
+        # Use one nixpkgs for the system and the home, so the ISO carries one set
+        # of packages.
+        inputs.nixpkgs.follows = "nixpkgs";
+      };
+
+      disko = {
+        url = "github:nix-community/disko";
+        inputs.nixpkgs.follows = "nixpkgs";
+      };
+    };
+
+    outputs =
+      { nixpkgs, home-manager, disko, ... }:
+      {
+        nixosConfigurations.nixos = nixpkgs.lib.nixosSystem {
+          system = "x86_64-linux";
+          modules = [
+            disko.nixosModules.disko
+            ./disko.nix
+            ./configuration.nix
+            home-manager.nixosModules.home-manager {
+              home-manager = {
+                useGlobalPkgs = true;
+                useUserPackages = true;
+                backupFileExtension = "before-home-manager";
+
+                users.bob = import ./home.nix;
+              };
+            }
+          ];
+        };
+      };
+  }
+```
+
+If you are modifying the config flake in the nix-offline-iso repo, ensure that
+you track any added files in git with:
+
+```sh
+git add variants/nixos-cli-offline/configs/flake/
+```
+
+And update the lock file for the config flake with:
+
+```sh
+nix flake lock variants/nixos-cli-offline/configs/flake
+```
+
+and the builder flake with:
+
+```sh
+nix flake update target-nixos-cli-offline
+```
+
+When using disko, the installer doesn't use nixos-generate-config to scan the
+hardware, so you should remove the fileSystems entries from the
+`hardware-configuration.nix`:
+
+```nix
+  fileSystems."/" = {
+    device = "/dev/disk/by-uuid/12345678-90ab-cdef-0123-4567890abcde";
+    fsType = "ext4";
+  };
+
+  fileSystems."/boot" = {
+    device = "/dev/disk/by-uuid/A1B2-C345";
+    fsType = "vfat";
+  };
+```
+
+You will also need to list the kernel modules your machine needs. After booting
+the installer you can scan the host system with:
+
+```sh
+nixos-generate-config --no-filesystems --show-hardware-config
+```
+
+And then make the changes to: `/tmp/nix-cfg/hardware-configuration.nix`
+After making these changes, run `sudo offline-install` to launch the install
+script.
+
+### Flake ISO Manual Partitioning
+
+The `partition-help` shows an example of partitioning an a LUKS2 encrypted root
+filesystem with swap in an LVM. Replace /dev/sdX with your device identifier.
+
+Partition a 1 Gb EFI partition and the remainder for a LUKS container:
+
+```sh
+sudo wipefs -a /dev/sdX
+sudo parted -s /dev/sdX -- mklable gpt mkpart ESP fat32 1MiB 1025MiB set 1 esp on mkpart cryptroot ext4 1025MiB 100%
+```
+
+Format the EFI filesystem as FAT32:
+
+```sh
+sudo mkfs.fat -F 32 -n boot /dev/sdX1
+```
+
+Create and open the LUKS2 container (it should prompt for a passphrase)
+
+```sh
+sudo cryptsetup luksFormat --type luks2 /dev/sdX2
+sudo cryptsetup open /dev/sdX2 cryptroot
+```
+
+Create the LVM inside the container with 8Gb swap + root:
+
+```sh
+sudo pvcreate /dev/mapper/cryptroot
+sudo vgcreate vg /dev/mapper/cryptroot
+sudo lvcreate -L 8G -n swap vg
+sudo lvcreate -l 100%FREE -n root vg
+```
+
+Format root and swap filesystems:
+
+```sh
+sudo mkfs.ext4 -L nixos /dev/vg/root
+sudo mkswap -L swap /dev/vg/swap
+```
+
+Mount the root partition at /mnt and turn on the swap:
+
+```sh
+sudo mount /dev/vg/root /mnt
+sudo mkdir -p /mnt/boot
+sudo mount -o umask=0077 /dev/sdX1 /mnt/boot
+sudo swapon /dev/vg/swap
+```
+
+The `offline-install` script runs the `nixos-generate-config` utility, which
+inspects the disk layout and fills out hardware-configuration.nix for you. However,
+if you have a LUKS container with a LVM layout like this example, it won't be
+able to detect the LUKS container and will fail to boot.
+
+To workaround this issue, you can edit the `/tmp/nix-cfg/configuration.nix` file.
+Get the UUID of the LUKS partition with:
+
+```sh
+sudo blkid -s UUID -o value /dev/sdX2
+```
+
+Add a boot entry in `/tmp/nix-cfg/configuration.nix` with:
+
+```nix
+boot.initrd.luks.devices."cryptroot".device = "/dev/disk/by-uuid/<UUID-FROM-BLKID>";
+```
+
+The run:
+
+```sh
+sudo offline-install
+```
+
+### Flake ISO Offline Rebuild
+
+Examining `/etc/nixos` will show the user's flake.nix, flake.lock, configuration.nix,
+and the hardware-configuration.nix generated by the installer, and a symlink to
+offline-rebuild-deps that was copied into the nix store by the installer. This
+allows you to make changes (that don't add additional dependencies) to your
+configuration and rebuild it offline. In our example we also have a home.nix and
+hyprland.lua:
+
+![Configuration files](./assets/configuration2.png)
+
+To rebuild, run the command:
+
+```sh
+sudo env NIX_CONFIG='substituters =' nixos-rebuild switch --flake /etc/nixos
+
+```
+
+Passing `NIX_CONFIG='substituters ='` just allows bypassing the online NixOS cache
+which would timeout otherwise.
+
+### Flake Slim ISO
+
+The `installer-iso-nixos-cli-offline` build target builds a closure
+that contains the toolchains needed to patch and recompile packages. Another ISO
+target is `installer-iso-nixos-cli-offline-slim`. This version still
+allows rebuilding for changes to a configuration's users, services, and options
+that don't add additional dependencies and don't require building with toolchains.
+
+The slim ISO is significantly smaller, in the example configuration from above
+it is 3.3Gb vs. 32Gb. To build the slim ISO run:
+
+```sh
+  nix build .#installer-iso-nixos-cli-offline-slim
+```
+
+A full ISO also leaves its build inputs on the installed system. See
+[What stays on the installed system](#what-stays-on-the-installed-system).
 
 ## Supported hardware
 
@@ -89,137 +856,20 @@ If your target needs other drivers, such as `broadcom_sta`, add them to its
 configuration before you build the ISO. `tools/test-hardware-change.sh` rebuilds
 the example targets for this hardware without an ISO or a VM.
 
-## Full and slim ISOs
-
-- `installer-iso-nixos-cli-offline` also carries the compilers, sources and
-  build tools behind every package in the target. You can change such a package,
-  for example with an overlay or a patch, and compile it with no network, both
-  during the install and later on the installed system. **Use this ISO for real
-  systems.**
-- `installer-iso-nixos-cli-offline-slim` leaves those out and is much smaller.
-  It installs the same system on the same hardware, but it cannot compile a
-  changed package. It suits tests, and targets that you will not change.
-
-The channels ISOs come in the same two forms (`-channels` and `-channels-slim`).
-
-### What stays on the installed system
+## What stays on the installed system
 
 The installer copies the ISO's build inputs to the target, because an offline
 machine cannot fetch them later. From a full ISO this takes tens of gigabytes of
 disk space. If they do not fit, the installer warns you and copies only what a
 configuration change needs (about 1 GB). That system cannot compile packages.
-`offline-install --no-build-inputs` skips the copy.
+To copy only that much, use the slim ISO.
 
 The link `/nix/var/nix/gcroots/offline-build-inputs` protects them from garbage
 collection. To free the space, delete that link and run `nix-collect-garbage`.
 
-An offline machine still cannot install software that the ISO never carried. Put
-everything that you may want later into the target configuration.
+## Dynamic configuration
 
-## Layout
-
-```
-flake.nix                     ISO builder (minimal installer + offline logic)
-cli/offline-install.sh        console installer script (shipped on the ISO)
-cli/partition-help.txt        manual partitioning cheat-sheet (`partition-help`)
-configs/
-  channels/                   example channels target (configuration.nix)
-  flake/                      example flake target (flake.nix + configuration.nix)
-```
-
-## Manual partitioning (encrypted root + swap)
-
-`offline-install --disk` only makes a simple unencrypted layout. For an
-encrypted install, manually partition and then run `offline-install`.  
-Run **`partition-help`** at the console (or read [`cli/partition-help.txt`](../../cli/partition-help.txt))
-to view example instructions for partitioning, formatting and creating LUKS
-encrypted volumes.
-
-`offline-install` runs `nixos-generate-config`, which auto-detects the
-filesystems and swap. It does **not** detect the LUKS layer beneath LVM, so you
-must declare the unlock device yourself. Because this installer regenerates
-`hardware-configuration.nix` at install time, put it in your
-**`configuration.nix`** (which is preserved), not the hardware file:
-
-```nix
-boot.initrd.luks.devices."cryptroot".device =
-  "/dev/disk/by-uuid/<UUID of the LUKS partition>";
-```
-
-(If you skip LVM and put ext4 directly on the LUKS device,
-`nixos-generate-config` *does* add that entry for you (see the notes in
-`partition-help`).
-
-### Users and passwords
-
-The provided `configuration.nix` sets users and their passwords.
-**Set a password in your config** (e.g. `users.users.<name>.initialPassword`,
-`hashedPassword`, or `hashedPasswordFile`, and for `root` if you want root
-login). The example configs use `initialPassword = "test"` for `root` and
-`tester`. You can log in as `tester` / `test`.
-
-### Dynamic configuration
-
-At boot the live installer seeds a **writable copy** of the baked `/iso/nix-cfg`
-into `/tmp/nix-cfg` (the baked copy is read-only iso9660). Edit
-`/tmp/nix-cfg/configuration.nix` from the console before running
-`offline-install`, for example to add a `boot.initrd.luks.devices` entry for an
-encrypted disk. `offline-install` prefers `/tmp/nix-cfg` over `/iso/nix-cfg`, so
-your edits are what gets installed; the seed only runs when `/tmp/nix-cfg`
-doesn't already exist, so a hand-made copy is never clobbered. Remember you can
-safely remove items from a configuration, but if your edits add dependencies
-that aren't in the ISO store, the offline install will fail.
-
-## Flake offline support
-
-Offline flake installs require several workarounds (see
-[nix#8953](https://github.com/NixOS/nix/issues/8953)):
-
-1. **Evaluate offline** by pinning *every* input to a store path. At ISO-build
-   time the builder bakes a *copy* of your flake with a rewritten `flake.lock`:
-   for each input it reads your committed lock, fetches that input's source, and
-   repoints the input's `locked` ref to the resulting `/nix/store/…` path. Your
-   `flake.nix` is copied verbatim — `inputs` and `outputs` are untouched — so
-   `follows` edges (e.g. `disko` following `nixpkgs`) keep working. A `github`
-   `original` with a `path` `locked` needs no registry and no network: Nix
-   reuses the lock without re-fetching and resolves each source from the store.
-   This works for any real multi-input flake, not just a lone `nixpkgs`.
-
-2. **Build offline** in the live installer store, then pass the finished path to
-   `nixos-install --system`, which just copies the closure to the target. The
-   ISO bakes exactly one config's closure: the entry
-   named `nixos`, or the sole entry if there is only one.
-
-3. **Bake the inputs** into the closure. The ISO store carries the target
-   system's built closure, the inputs of the hardware-config rebuild, and the
-   source tree of every flake input.
-
-You **must** commit a git-tracked `configs/flake/flake.lock` (generate it with
-`nix flake lock ./configs/flake`); the builder reads it to learn which input
-revisions to pin. An untracked lock is invisible to the flake and the build will
-tell you it is missing.
-
-**After install**, the target's `/etc/nixos/flake.nix` is unchanged — it still
-carries your original `github:` input refs — but its `flake.lock` points every
-input at a store path. For online rebuilds later, run `nix flake update` to
-re-lock against the network.
-
-### disko targets
-
-If your flake config imports [disko](https://github.com/nix-community/disko)
-and declares a `disko.devices` layout, `offline-install` uses it: the builder
-bakes the config's `system.build.diskoScript` (and its closure) into the ISO,
-and at install time the script runs disko to wipe, partition, format and mount
-the declared disk(s) at `/mnt`, then installs. It does **not** run
-`nixos-generate-config` for a disko target, because disko already owns the
-`fileSystems` config — running both would define `fileSystems."/"` twice and
-fail evaluation. Keep filesystem-independent hardware bits (kernel modules,
-`nixpkgs.hostPlatform`) in your committed `hardware-configuration.nix`; it is
-used as-is. Use `--no-disko` to partition/mount yourself while still letting
-disko own `fileSystems`.
-
-### Free disk space
-
-The ISO is large (depending on the config) — though smaller than the graphical
-variant since there is no desktop. Keep ~3× the ISO size free on the build
-host's Nix store partition.
+You can customize the configuration after booting the ISO into the live installer
+by placing it in `/tmp/nix-cfg`. The installer will ignore the baked-in
+`/iso/nix-cfg` configuration. You can edit the config, but if you add any dependencies
+that aren't in the ISO store the offline install will fail.
